@@ -27,6 +27,7 @@ export interface Project {
   error: string;
   icon: string; // data URL, "shopify", or "" (folder)
   kind: "git" | "folder"; // folder = not a git repo: tasks run in the folder itself, no branches
+  setup: string; // command run in a new task's own terminal (e.g. "npm install"), "" = none
   tasks: Task[];
 }
 
@@ -54,6 +55,7 @@ export interface Activity { kind: string; text: string; ts: string; }
 export interface Insight { todos: Todo[]; activity: Activity[]; session: string; }
 export interface UsageWindow { label: string; used: number; resets_at: number; }
 export interface ProviderUsage { provider: string; plan: string; windows: UsageWindow[]; error: string; }
+export interface Issue { number: number; title: string; body: string; url: string; labels: string[]; }
 export interface PrInfo { number: number; url: string; state: string; title: string; }
 
 export const api = {
@@ -97,6 +99,10 @@ export const api = {
     invoke<void>("delete_task", { projectId, path, deleteBranch }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
   handoff: (path: string, to: string) => invoke<void>("handoff_task", { path, to }),
+  writeFile: (path: string, file: string, text: string) => invoke<void>("write_file", { path, file, text }),
+  issues: (projectId: string) => invoke<Issue[]>("list_issues", { projectId }),
+  setSetup: (id: string, setup: string) => invoke<void>("set_project_setup", { id, setup }),
+  openPreview: (url: string) => invoke<void>("open_preview", { url }),
   envCheck: () => invoke<{ os: string; git: any; gh: any; gh_logged_in: boolean; agents: any[]; orca_found: boolean }>("env_check"),
 };
 

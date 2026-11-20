@@ -12,6 +12,8 @@ pub struct Project {
     pub path: String,
     #[serde(default)]
     pub collapsed: bool,
+    #[serde(default)]
+    pub setup: Option<String>, // command run in every new task (e.g. "npm install"); None = guess, "" = nothing
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -136,7 +138,7 @@ pub fn import_from_orca(state: &mut State) -> Result<usize> {
             let name = r["displayName"].as_str().map(String::from).unwrap_or_else(|| {
                 PathBuf::from(&path).file_name().map(|n| n.to_string_lossy().into()).unwrap_or_default()
             });
-            state.projects.push(Project { id: r["id"].as_str().unwrap_or(&path).to_string(), name, path, collapsed: false });
+            state.projects.push(Project { id: r["id"].as_str().unwrap_or(&path).to_string(), name, path, collapsed: false, setup: None });
             added += 1;
         }
     }

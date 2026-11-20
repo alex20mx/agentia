@@ -320,6 +320,71 @@ pub fn read_file(worktree: &Path, file: &str) -> Result<FileContent> {
     Ok(FileContent { text: String::from_utf8_lossy(&bytes).to_string(), binary: false, size, truncated })
 }
 
+/// Save a file edited in Agentia's editor (only inside the task folder, never through a symlink out of it).
+pub fn write_file(worktree: &Path, file: &str, text: &str) -> Result<()> {
+    if file.contains("..") || Path::new(file).is_absolute() {
+        return Err(anyhow!("ruta inválida"));
+    }
+    let p = worktree.join(file);
+    let root = worktree.canonicalize()?;
+    let real = p.canonicalize()?; // must already exist: the editor only edits files you opened
+    if !real.starts_with(&root) {
+        return Err(anyhow!("ese archivo está fuera de la tarea"));
+    }
+    std::fs::write(&real, text)?;
+    Ok(())
+}
+
+#[derive(Serialize, Clone)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub url: String,
+    pub labels: Vec<String>,
+}
+
+/// Open GitHub issues of a repo (via gh), to start a task from one.
+pub fn issues(repo: &Path) -> Result<Vec<Issue>> {
+    let out = gh(repo, &["issue", "list", "--state", "open", "--limit", "40", "--json", "number,title,body,url,labels"])?;
+    let v: serde_json::Value = serde_json::from_str(&out)?;
+    Ok(v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|i| Issue {
+            number: i["number"].as_u64().unwrap_or(0),
+            title: i["title"].as_str().unwrap_or_default().to_string(),
+            body: i["body"].as_str().unwrap_or_default().chars().take(4000).collect(),
+            url: i["url"].as_str().unwrap_or_default().to_string(),
+            labels: i["labels"].as_array().into_iter().flatten().filter_map(|l| l["name"].as_str().map(String::from)).collect(),
+        })
+        .collect())
+}
+
+/// A sensible "prepare the task" command for a fresh worktree, guessed from the lockfile.
+pub fn guess_setup(repo: &Path) -> String {
+    let has = |f: &str| repo.join(f).exists();
+    if has("pnpm-lock.yaml") {
+        "pnpm install".into()
+    } else if has("bun.lockb") || has("bun.lock") {
+        "bun install".into()
+    } else if has("yarn.lock") {
+        "yarn install".into()
+    } else if has("package.json") {
+        "npm install".into()
+    } else if has("Cargo.toml") {
+        "cargo fetch".into()
+    } else if has("requirements.txt") {
+        "pip install -r requirements.txt".into()
+    } else if has("Gemfile") {
+        "bundle install".into()
+    } else if has("composer.json") {
+        "composer install".into()
+    } else {
+        String::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -19,7 +19,7 @@
   import {
     ListTodo, KanbanSquare, Settings2, Search, Plus, ChevronDown, ChevronRight, GitBranch, Folder, Palette,
     Moon, Sun, Square, GitPullRequest, Code2, Terminal as TermIcon, FileDiff, Bell,
-    Play, X, Trash2, ArrowRightLeft, BatteryWarning, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
+    Play, X, Trash2, ArrowRightLeft, BatteryWarning, Globe, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
   } from "@lucide/svelte";
 
   // ── state
@@ -47,6 +47,22 @@
   let termRef = $state<{ reload: () => void; focus: () => void } | null>(null);
   let installed = $state<string[]>(["claude"]); // agent CLIs found on this machine (for handoffs)
   let showHandoff = $state(false);
+  // dev servers a task's terminals announced (http://localhost:5173 …) → one-click preview
+  let servers = $state<Record<string, { url: string; term: string }[]>>({});
+  const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{2,5}[^\s"'<>)\]]*/g;
+  function scanServers(id: string, data: string) {
+    if (!data.includes("://")) return;
+    const plain = data.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "");
+    const found = plain.match(URL_RE);
+    if (!found) return;
+    const task = id.replace(/#\d+$/, "");
+    const list = servers[task] ?? [];
+    for (let u of found) {
+      u = u.replace("0.0.0.0", "localhost").replace(/[.,;:]+$/, "").replace(/\/$/, "");
+      if (!list.some((x) => x.url === u)) list.push({ url: u, term: id });
+    }
+    servers[task] = list.slice(-4);
+  }
   let changesRef = $state<{ openPr: (t: string) => void } | null>(null);
 
   // theme
@@ -141,8 +157,9 @@
         notify(`${who} terminó`, `${t.project.name} · ${t.title}`);
       }
     });
+    const unData = listen<{ id: string; data: string }>("pty-data", (e) => scanServers(e.payload.id, e.payload.data));
     const iv = setInterval(refresh, 15000);
-    return () => { un.then((f) => f()); clearInterval(iv); window.removeEventListener("wheel", noZoom); };
+    return () => { un.then((f) => f()); unData.then((f) => f()); clearInterval(iv); window.removeEventListener("wheel", noZoom); };
   });
 
   // Changes of the selected task (only this worktree, every 6 s)
@@ -199,17 +216,19 @@
     if (!current) return;
     try { await api.openTask(current.path, true); await refresh(); termRef?.reload(); } catch (e) { flash(String(e)); }
   }
-  function addTerminal(command: string) {
+  function addTerminal(command: string, background = false) {
     if (!current) return;
     const list = terms[current.path] ?? [];
     const id = `${current.path}#${Date.now()}`;
     terms[current.path] = [...list, { id, label: command ? command.replace(/^(npm|pnpm|yarn|bun) run /, "") : "Terminal", command }];
+    if (background) { api.openTerminal(id, current.cwd, command).catch((e) => flash(String(e))); return; }
     tab = id;
     showRun = false;
   }
   function closeTerminal(id: string) {
     if (!current) return;
     api.stop(id);
+    servers[current.path] = (servers[current.path] ?? []).filter((x) => x.term !== id);
     terms[current.path] = (terms[current.path] ?? []).filter((t) => t.id !== id);
     if (tab === id) tab = "agente";
   }
@@ -415,6 +434,9 @@
           {#if current.project.kind === "git"}<span class="chip"><GitBranch size={12} />{current.branch || "—"}{#if changes && !current.is_main} → {changes.base}{/if}</span>
           {:else}<span class="chip">Carpeta sin git · sin rama propia</span>{/if}
           <span class="chip mono"><Folder size={12} />{current.cwd.replace(/^\/home\/[^/]+/, "~")}</span>
+          {#each servers[current.path] ?? [] as sv (sv.url)}
+            <button class="chip srv" title="Ver tu app en una ventana aparte" onclick={() => api.openPreview(sv.url).catch((e) => flash(String(e)))}><Globe size={12} />{sv.url.replace(/^https?:\/\//, "")}</button>
+          {/each}
           {#if changes?.files.length}<span class="chip"><span class="add">+{changes.added}</span><span class="del">−{changes.removed}</span></span>{/if}
         </div>
         <div class="tabs">
@@ -476,7 +498,7 @@
         <ChangesView bind:this={changesRef} path={current.cwd} {changes} focusFile={focusChange} onChanged={() => api.changes(current!.cwd).then((c) => (changes = c))} onToast={flash} />
       {/if}
       {#if tab === "archivo" && openFile}
-        <FileView path={current.cwd} file={openFile} onEditor={() => act(() => api.openInEditor(current!.cwd), "Abriendo en tu editor…")} />
+        <FileView path={current.cwd} file={openFile} onToast={flash} onEditor={() => act(() => api.openInEditor(current!.cwd), "Abriendo en tu editor…")} />
       {/if}
     {:else}
       <div class="welcome">
@@ -501,7 +523,7 @@
   <NewTask projects={snap.projects} initialProject={current?.project.id ?? ""} defaultAgent={snap.settings.default_agent}
     onClose={() => (showNew = false)}
     onConverted={async () => { await refresh(); flash("Listo: ahora es un repositorio git"); }}
-    onCreated={async (path) => { showNew = false; await refresh(); select(path); flash("Tarea creada y agente en marcha"); }} />
+    onCreated={async (path, setup) => { showNew = false; await refresh(); select(path); flash("Tarea creada y agente en marcha"); if (setup) setTimeout(() => addTerminal(setup, true), 120); }} />
 {/if}
 {#if showSettings && snap}
   <SettingsSheet settings={snap.settings} projects={snap.projects} onClose={() => (showSettings = false)} onSaved={refresh} onToast={flash}
@@ -525,6 +547,7 @@
   .searchbox { margin: 4px 10px 8px; height: 34px; border-radius: 10px; background: var(--s3); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--text3); }
   .searchbox input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 13px; }
   .searchbox:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--working) 60%, transparent); }
+  .srv { color: var(--done); cursor: pointer; } .srv:hover { background: color-mix(in srgb, var(--done) 14%, transparent); }
   .limit { position: absolute; z-index: 3; left: 12px; right: 12px; top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 14%, var(--s1)); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); box-shadow: 0 10px 30px #0008; }
   .limit div { flex: 1; min-width: 200px; color: var(--text); } .limit small { display: block; color: var(--text2); font-size: 11.5px; margin-top: 1px; }
   .limit :global(.btn:disabled) { opacity: .4; }

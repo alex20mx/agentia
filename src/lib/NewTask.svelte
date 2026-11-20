@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { api, AGENTS, type Project } from "./api";
+  import { api, AGENTS, type Project, type Issue } from "./api";
   import AgentLogo from "./AgentLogo.svelte";
-  import { X, GitBranch, FolderOpen, Sparkles } from "@lucide/svelte";
+  import { X, GitBranch, FolderOpen, Sparkles, CircleDot, Wrench } from "@lucide/svelte";
 
   let { projects, initialProject, defaultAgent, onClose, onCreated, onConverted }: {
     projects: Project[]; initialProject: string; defaultAgent: string;
-    onClose: () => void; onCreated: (path: string) => void; onConverted?: () => void;
+    onClose: () => void; onCreated: (path: string, setup: string) => void; onConverted?: () => void;
   } = $props();
 
   let projectId = $state(initialProject || projects[0]?.id || "");
@@ -19,6 +19,27 @@
   let error = $state("");
   let preview = $state<{ path: string; branch: string; folder?: boolean } | null>(null);
   let initing = $state(false);
+  // start from a GitHub issue
+  let issues = $state<Issue[] | null>(null);
+  let issuesErr = $state("");
+  let showIssues = $state(false);
+  let issueQ = $state("");
+  async function loadIssues() {
+    showIssues = !showIssues;
+    if (!showIssues || issues) return;
+    issuesErr = "";
+    try { issues = await api.issues(projectId); } catch (e) { issuesErr = String(e); issues = []; }
+  }
+  function pickIssue(i: Issue) {
+    title = i.title;
+    prompt = `Resuelve el issue #${i.number}: ${i.title}\n${i.url}\n\n${i.body}`.trim();
+    showIssues = false;
+  }
+  const shownIssues = $derived((issues ?? []).filter((i) => !issueQ || `#${i.number} ${i.title}`.toLowerCase().includes(issueQ.toLowerCase())));
+  // preparation command for new tasks of this project (remembered per project)
+  let setup = $state("");
+  let setupTouched = false;
+  $effect(() => { const p = projects.find((x) => x.id === projectId); setup = p?.setup ?? ""; setupTouched = false; issues = null; showIssues = false; });
   const isFolder = $derived(projects.find((p) => p.id === projectId)?.kind === "folder");
   async function initGit() {
     initing = true; error = "";
@@ -39,8 +60,9 @@
     if (!title.trim()) { error = "Ponle nombre a la tarea"; return; }
     busy = true; error = "";
     try {
+      if (setupTouched) await api.setSetup(projectId, setup);
       const r = await api.createTask({ project_id: projectId, title, agent, model, prompt, base, copy_env: copyEnv, start });
-      onCreated(r.path);
+      onCreated(r.path, isFolder ? "" : setup.trim());
     } catch (e) { error = String(e); } finally { busy = false; }
   }
 
@@ -75,6 +97,26 @@
           <span>El agente trabajará <b>directo en la carpeta</b>, sin rama propia (puede clonar o crear repos adentro). Si quieres que cada tarea tenga su rama, conviértela en repositorio.</span>
           <button class="btn" disabled={initing} onclick={initGit}>{initing ? "Convirtiendo…" : "Convertir en repositorio git"}</button>
         </div>
+      {/if}
+
+      {#if !isFolder}
+        <div class="issuebar">
+          <button class="chip" class:on={showIssues} onclick={loadIssues}><CircleDot size={12} />Desde un issue de GitHub</button>
+        </div>
+        {#if showIssues}
+          <div class="issues">
+            <input class="field" bind:value={issueQ} placeholder="Buscar issue…" />
+            {#if issues === null}<p class="dim3">Cargando issues…</p>
+            {:else if issuesErr}<p class="err">{issuesErr}</p>
+            {:else if !shownIssues.length}<p class="dim3">No hay issues abiertos.</p>
+            {:else}
+              {#each shownIssues as i (i.number)}
+                <button class="issue" onclick={() => pickIssue(i)}><span class="dim3 mono">#{i.number}</span><span>{i.title}</span>
+                  {#each i.labels.slice(0, 2) as l}<em>{l}</em>{/each}</button>
+              {/each}
+            {/if}
+          </div>
+        {/if}
       {/if}
 
       <span class="label">Nombre de la tarea</span>
@@ -112,6 +154,11 @@
         </label>
         {/if}
       </div>
+      {#if !isFolder}
+        <span class="label"><Wrench size={11} /> Preparar la tarea</span>
+        <input class="field mono" bind:value={setup} oninput={() => (setupTouched = true)} placeholder="Nada (ej. npm install)" />
+        <small class="dim3 hint">Corre en su propia pestaña al crear la tarea. Se recuerda para este proyecto.</small>
+      {/if}
       {#if error}<p class="err">{error}</p>{/if}
     </div>
 
@@ -166,6 +213,13 @@ $ {agent}{model ? ` --model ${model}` : ""} {prompt ? `"${prompt.slice(0, 40)}${
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
   .opt { display: flex; gap: 10px; align-items: center; padding: 8px 0; }
   .opt small { display: block; font-size: 11px; }
+  .issuebar { display: flex; }
+  .chip :global(svg) { vertical-align: -2px; margin-right: 4px; }
+  .issues { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; padding: 8px; border-radius: 10px; background: var(--s1); border: 1px solid var(--line); }
+  .issue { display: flex; gap: 8px; align-items: center; text-align: left; padding: 7px 8px; border-radius: 8px; font-size: 12.5px; }
+  .issue:hover { background: var(--s3); }
+  .issue em { font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 6px; background: var(--s3); color: var(--text2); }
+  .hint { font-size: 11px; margin-top: -4px; }
   .err { color: var(--danger); font-weight: 600; }
   .notice { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 10px 12px; border-radius: 10px;
     background: color-mix(in srgb, var(--waiting) 10%, transparent); border: 1px solid color-mix(in srgb, var(--waiting) 35%, transparent); font-size: 12px; line-height: 1.45; }

@@ -50,6 +50,7 @@ struct ProjectView {
     error: String,
     icon: String,
     kind: String, // "git" | "folder" (not a repository: tasks run in the folder itself, no branches)
+    setup: String, // command that prepares a new task (dependencies…), run in its own terminal tab
     tasks: Vec<TaskView>,
 }
 
@@ -134,7 +135,8 @@ fn snapshot(app: &App) -> Snapshot {
             }
             let kind = if git_repo { "git" } else { "folder" }.to_string();
             let icon = insight::project_icon(Path::new(&p.path));
-            ProjectView { id: p.id.clone(), name: p.name.clone(), path: p.path.clone(), collapsed: p.collapsed, error, icon, kind, tasks }
+            let setup = p.setup.clone().unwrap_or_else(|| if git_repo { git::guess_setup(folder) } else { String::new() });
+            ProjectView { id: p.id.clone(), name: p.name.clone(), path: p.path.clone(), collapsed: p.collapsed, error, icon, kind, setup, tasks }
         })
         .collect();
     Snapshot { projects, settings: st.settings }
@@ -162,7 +164,7 @@ fn add_project(app: State<App>, path: String) -> Res<()> {
     let mut st = app.state.lock().unwrap();
     if !st.projects.iter().any(|x| x.path == path) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.clone());
-        st.projects.push(store::Project { id: path.clone(), name, path, collapsed: false });
+        st.projects.push(store::Project { id: path.clone(), name, path, collapsed: false, setup: None });
         store::save(&st).map_err(err)?;
     }
     Ok(())
@@ -369,6 +371,48 @@ fn handoff_task(handle: AppHandle, app: State<App>, path: String, to: String) ->
     e.agent = to;
     e.last_activity = store::now();
     store::save(&st).map_err(err)
+}
+
+#[tauri::command]
+fn write_file(path: String, file: String, text: String) -> Res<()> {
+    git::write_file(Path::new(&path), &file, &text).map_err(err)
+}
+
+#[tauri::command]
+async fn list_issues(app: State<'_, App>, project_id: String) -> Res<Vec<git::Issue>> {
+    let repo = app.state.lock().unwrap().projects.iter().find(|p| p.id == project_id).map(|p| p.path.clone()).ok_or("Proyecto no encontrado")?;
+    tauri::async_runtime::spawn_blocking(move || git::issues(Path::new(&repo))).await.map_err(err)?.map_err(err)
+}
+
+#[tauri::command]
+fn set_project_setup(app: State<App>, id: String, setup: String) -> Res<()> {
+    let mut st = app.state.lock().unwrap();
+    let p = st.projects.iter_mut().find(|p| p.id == id).ok_or("Proyecto no encontrado")?;
+    p.setup = Some(setup.trim().to_string());
+    store::save(&st).map_err(err)
+}
+
+/// See your app while the agent works on it: a separate, plain browser window (no access to Agentia's
+/// commands) on the dev server URL the task's terminal printed.
+/// (async: creating a window from a sync command deadlocks on Windows)
+#[tauri::command]
+async fn open_preview(handle: AppHandle, url: String) -> Res<()> {
+    let u: tauri::Url = url.parse().map_err(err)?;
+    if u.scheme() != "http" && u.scheme() != "https" {
+        return Err("Solo direcciones http(s)".into());
+    }
+    let label = format!("preview-{}", u.port_or_known_default().unwrap_or(0));
+    if let Some(w) = handle.get_webview_window(&label) {
+        let _ = w.navigate(u);
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&handle, label, tauri::WebviewUrl::External(u))
+        .title(format!("Vista previa · {url}"))
+        .inner_size(1200.0, 800.0)
+        .build()
+        .map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -626,7 +670,11 @@ pub fn run() {
             read_file,
             init_git,
             env_check,
-            handoff_task
+            handoff_task,
+            write_file,
+            list_issues,
+            set_project_setup,
+            open_preview
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Agentia")
