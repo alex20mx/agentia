@@ -148,7 +148,7 @@
   }
   function zoomTerm(dir: number) {
     const size = termRef?.zoom(dir === 0 ? 0 : dir * 1);
-    if (size) flash(`Letra de la terminal: ${Math.round((size / 13.5) * 100)} %`);
+    if (size) flash(`Letra de la terminal: ${Math.round((size / 14) * 100)} %`);
   }
   const inTerminal = (el: EventTarget | Element | null) => !!(el instanceof Element && el.closest(".termbox"));
   let wheelAcc = 0;

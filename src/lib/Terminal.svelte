@@ -5,7 +5,7 @@
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
-  import "@fontsource-variable/jetbrains-mono/wght.css"; // bundled (40 KB): same crisp font on every OS
+  import "@fontsource-variable/geist-mono/wght.css"; // bundled Geist Mono (like the user's kitty): same font on every OS
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { api } from "./api";
 
@@ -25,13 +25,14 @@
   }
   let themeObs: MutationObserver;
 
-  const FONT = '"JetBrains Mono Variable", "JetBrains Mono", "Symbols Nerd Font Mono", "SF Mono", Menlo, Consolas, monospace';
+  // Nerd Font after it: prompt icons (fish/starship glyphs) fall back to it when installed
+  const FONT = '"Geist Mono Variable", "GeistMono Nerd Font", "Symbols Nerd Font Mono", "SF Mono", Menlo, Consolas, monospace';
   export const MIN_SIZE = 9, MAX_SIZE = 24;
-  let size = (() => { try { return Number(localStorage.getItem("agentia-term-size")) || 13.5; } catch { return 13.5; } })();
+  let size = (() => { try { return Number(localStorage.getItem("agentia-term-size")) || 14; } catch { return 14; } })();
 
   /** Terminal text size (Ctrl + / Ctrl − / Ctrl + wheel over the terminal); remembered. Returns the new size. */
   export function zoom(step: number): number {
-    size = step === 0 ? 13.5 : Math.min(MAX_SIZE, Math.max(MIN_SIZE, size + step));
+    size = step === 0 ? 14 : Math.min(MAX_SIZE, Math.max(MIN_SIZE, size + step));
     try { localStorage.setItem("agentia-term-size", String(size)); } catch {}
     if (term) { term.options.fontSize = size; try { fit.fit(); } catch {} }
     return size;
@@ -39,14 +40,14 @@
 
   onMount(async () => {
     // xterm measures the cell size when it opens: make sure the font is there first
-    try { await document.fonts.load(`500 ${size}px "JetBrains Mono Variable"`); } catch {}
+    try { await document.fonts.load(`400 ${size}px "Geist Mono Variable"`); } catch {}
     term = new Terminal({
       fontFamily: FONT,
       fontSize: size,
-      fontWeight: 450,
+      fontWeight: 400,
       fontWeightBold: 700,
       letterSpacing: 0,
-      lineHeight: 1.25,
+      lineHeight: 1.2,
       cursorBlink: false, // no constant redraw
       scrollback: 3000,
       allowProposedApi: true,
