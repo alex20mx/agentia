@@ -414,6 +414,23 @@ impl Ptys {
     }
 }
 
+/// The user's own shell: the login shell from /etc/passwd (what their terminal opens), not $SHELL,
+/// which a desktop session can leave pointing somewhere else (e.g. zsh while the user lives in fish).
+fn user_shell() -> String {
+    let user = std::env::var("USER").or_else(|_| std::env::var("LOGNAME")).unwrap_or_default();
+    if !user.is_empty() {
+        if let Ok(pw) = std::fs::read_to_string("/etc/passwd") {
+            for l in pw.lines() {
+                let f: Vec<&str> = l.split(':').collect();
+                if f.len() >= 7 && f[0] == user && std::path::Path::new(f[6]).exists() && !f[6].ends_with("nologin") {
+                    return f[6].to_string();
+                }
+            }
+        }
+    }
+    std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())
+}
+
 /// How a terminal is launched. Unix: through a login shell so the CLI finds its PATH, and when the
 /// program exits the terminal stays usable as a shell. Windows: through PowerShell.
 fn build_cmd(cwd: &str, id: &str, program: Option<Vec<String>>, script: Option<String>) -> CommandBuilder {
@@ -431,7 +448,7 @@ fn build_cmd(cwd: &str, id: &str, program: Option<Vec<String>>, script: Option<S
             cmd.arg(sc);
         }
     } else {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
+        let shell = user_shell();
         let bash = if std::path::Path::new("/bin/bash").exists() { "/bin/bash" } else { "/bin/sh" };
         cmd = CommandBuilder::new(bash);
         cmd.env("AGENTIA_SHELL", &shell);
