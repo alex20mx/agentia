@@ -30,6 +30,8 @@ pub struct TaskMeta {
     pub last_activity: u64,
     #[serde(default)]
     pub cwd: String, // folder tasks (projects that aren't git repos) run here; empty = the worktree itself
+    #[serde(default)]
+    pub prompt: String, // what was first asked, so another agent can pick the task up
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -40,6 +42,10 @@ pub struct Settings {
     pub default_agent: String,
     #[serde(default = "default_editor")]
     pub editor: String, // command to open a task folder: code, zed, cursor…
+    #[serde(default)]
+    pub fallback_agent: String, // who continues a task when its agent runs out of usage ("" = ask)
+    #[serde(default)]
+    pub auto_handoff: bool, // hand it over by itself instead of asking
 }
 
 fn default_editor() -> String {
@@ -56,6 +62,8 @@ impl Default for Settings {
             sleep_after_min: 10,
             default_agent: "claude".into(),
             editor: default_editor(),
+            fallback_agent: String::new(),
+            auto_handoff: false,
         }
     }
 }

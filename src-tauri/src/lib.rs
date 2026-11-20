@@ -238,7 +238,7 @@ fn create_task(handle: AppHandle, app: State<App>, task: NewTask) -> Res<Created
             st.tasks.insert(key.clone(), store::TaskMeta {
                 title: task.title.clone(), agent: task.agent.clone(), model: task.model.clone(),
                 column: if task.start { "trabajando".into() } else { "por-hacer".into() },
-                created_at: store::now(), last_activity: store::now(), cwd: folder.clone(),
+                created_at: store::now(), last_activity: store::now(), cwd: folder.clone(), prompt: task.prompt.clone(),
             });
             store::save(&st).map_err(err)?;
         }
@@ -276,6 +276,7 @@ fn create_task(handle: AppHandle, app: State<App>, task: NewTask) -> Res<Created
                 created_at: store::now(),
                 last_activity: store::now(),
                 cwd: String::new(),
+                prompt: task.prompt.clone(),
             },
         );
         store::save(&st).map_err(err)?;
@@ -307,6 +308,67 @@ fn open_task(handle: AppHandle, app: State<App>, path: String, fresh: bool, star
         let _ = store::save(&st);
     }
     Ok(String::new())
+}
+
+/// The agent of a task ran out of usage (or you just want a second opinion): stop it and let `to` carry on
+/// in the same folder/branch, starting from a brief of what was asked, done and left to do.
+#[tauri::command]
+fn handoff_task(handle: AppHandle, app: State<App>, path: String, to: String) -> Res<()> {
+    let meta = app.state.lock().unwrap().tasks.get(&path).cloned().unwrap_or_default();
+    let from = if meta.agent.is_empty() { "claude".to_string() } else { meta.agent.clone() };
+    if from == to {
+        return Err("Ese ya es el agente de la tarea".into());
+    }
+    let cwd = if !meta.cwd.is_empty() { meta.cwd.clone() } else { path.split(FOLDER_TASK).next().unwrap_or(&path).to_string() };
+    let name = |a: &str| match a { "codex" => "Codex", "copilot" => "Copilot", "opencode" => "OpenCode", _ => "Claude Code" };
+    let b = insight::brief(Path::new(&cwd));
+    let mut p = format!(
+        "Vas a continuar una tarea que estaba haciendo {} y que se quedó sin uso de su plan. \
+         Todo su trabajo ya está en esta carpeta; no empieces de cero.\n\nTarea: {}\n",
+        name(&from),
+        meta.title
+    );
+    let ask = if !meta.prompt.trim().is_empty() { meta.prompt.trim().to_string() } else { b.first_ask.clone() };
+    if !ask.is_empty() {
+        p += &format!("\nLo que se pidió:\n{ask}\n");
+    }
+    if !b.recent_asks.is_empty() {
+        p += "\nÚltimas indicaciones del usuario:\n";
+        for a in &b.recent_asks {
+            p += &format!("- {a}\n");
+        }
+    }
+    if !b.todos.is_empty() {
+        p += "\nPlan (✓ hecho, → en curso, · pendiente):\n";
+        for t in &b.todos {
+            let m = match t.status.as_str() { "completed" => "✓", "in_progress" => "→", _ => "·" };
+            p += &format!("{m} {}\n", t.content);
+        }
+    }
+    if !b.last_words.is_empty() {
+        p += &format!("\nLo último que dijo {}:\n{}\n", name(&from), b.last_words);
+    } else if from != "claude" {
+        let tail = app.ptys.tail_text(&path, 1500);
+        if !tail.trim().is_empty() {
+            p += &format!("\nFinal de su terminal:\n{tail}\n");
+        }
+    }
+    if let Ok(c) = git::changes(Path::new(&cwd)) {
+        if !c.files.is_empty() {
+            p += &format!("\nArchivos que ya cambió (contra {}):\n", c.base);
+            for f in c.files.iter().take(40) {
+                p += &format!("- {} (+{} −{})\n", f.path, f.added, f.removed);
+            }
+        }
+    }
+    p += "\nRevisa el estado con git status / git diff, confirma qué falta y sigue desde ahí. Contesta en el idioma del usuario.";
+    app.ptys.replace(&path);
+    app.ptys.spawn(&handle, &path, &cwd, &to, &p, &meta.model, false).map_err(err)?;
+    let mut st = app.state.lock().unwrap();
+    let e = st.tasks.entry(path.clone()).or_default();
+    e.agent = to;
+    e.last_activity = store::now();
+    store::save(&st).map_err(err)
 }
 
 #[tauri::command]
@@ -563,7 +625,8 @@ pub fn run() {
             list_files,
             read_file,
             init_git,
-            env_check
+            env_check,
+            handoff_task
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Agentia")

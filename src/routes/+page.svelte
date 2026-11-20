@@ -19,7 +19,7 @@
   import {
     ListTodo, KanbanSquare, Settings2, Search, Plus, ChevronDown, ChevronRight, GitBranch, Folder, Palette,
     Moon, Sun, Square, GitPullRequest, Code2, Terminal as TermIcon, FileDiff, Bell,
-    Play, X, Trash2, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
+    Play, X, Trash2, ArrowRightLeft, BatteryWarning, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
   } from "@lucide/svelte";
 
   // ── state
@@ -45,6 +45,8 @@
   // first run → welcome/setup flow (also reachable from Ajustes)
   let showWelcome = $state((() => { try { return !localStorage.getItem("agentia-onboarded"); } catch { return false; } })());
   let termRef = $state<{ reload: () => void; focus: () => void } | null>(null);
+  let installed = $state<string[]>(["claude"]); // agent CLIs found on this machine (for handoffs)
+  let showHandoff = $state(false);
   let changesRef = $state<{ openPr: (t: string) => void } | null>(null);
 
   // theme
@@ -116,6 +118,7 @@
     const noZoom = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
     window.addEventListener("wheel", noZoom, { passive: false });
     refresh();
+    api.envCheck().then((r) => (installed = r.agents.filter((a: any) => a.installed).map((a: any) => a.id))).catch(() => {});
     const un = listen<{ id: string; status: Status }>("pty-status", (e) => {
       const t = allTasks.find((x) => x.path === e.payload.id);
       const before = t?.status;
@@ -125,6 +128,15 @@
       if (e.payload.status === "waiting") {
         if (e.payload.id !== selected) flash(`${t.title}: te necesita`);
         notify(`${who} te necesita`, `${t.project.name} · ${t.title}`);
+      } else if (e.payload.status === "limited") {
+        const s = snap?.settings;
+        const to = s?.fallback_agent;
+        if (s?.auto_handoff && to && to !== t.agent && installed.includes(to)) {
+          handoff(t, to, true);
+        } else {
+          if (e.payload.id !== selected) flash(`${t.title}: ${who} se quedó sin tokens`);
+          notify(`${who} se quedó sin tokens`, `${t.project.name} · ${t.title} — pásala a otro agente`);
+        }
       } else if (e.payload.status === "done" && before === "working") {
         notify(`${who} terminó`, `${t.project.name} · ${t.title}`);
       }
@@ -167,6 +179,21 @@
     const t = extra.find((x) => x.id === tab);
     return t && current ? () => api.openTerminal(t.id, current.cwd, t.command) : null;
   });
+
+  // Another agent carries on the task in the same folder/branch, starting from a brief of what was done
+  async function handoff(t: Task, to: string, auto = false) {
+    showHandoff = false; menu = false;
+    const from = AGENTS[t.agent || "claude"].name;
+    try {
+      await api.handoff(t.path, to);
+      await refresh();
+      if (t.path === selected) { tab = "agente"; termRef?.reload(); }
+      const msg = `${AGENTS[to].name} siguió con "${t.title}"${auto ? ` (${from} se quedó sin tokens)` : ""}`;
+      flash(msg);
+      if (auto) notify("Tarea pasada a otro agente", msg);
+    } catch (e) { flash(String(e)); }
+  }
+  const others = $derived(current ? Object.keys(AGENTS).filter((id) => id !== (current!.agent || "claude")) : []);
 
   async function startAgent() {
     if (!current) return;
@@ -376,6 +403,7 @@
               <div class="menu card">
                 {#if !current.is_main}<button onclick={() => { menu = false; newTitle = current!.title; renaming = true; }}><Pencil size={13} />Renombrar</button>{/if}
                 {#if running}<button onclick={() => { menu = false; act(() => api.stop(current!.path), "Agente detenido"); }}><Square size={13} />Detener agente</button>{/if}
+                {#each others as id}<button disabled={!installed.includes(id)} title={installed.includes(id) ? "" : "No está instalado"} onclick={() => handoff(current!, id)}><ArrowRightLeft size={13} />Pasar a {AGENTS[id].name}</button>{/each}
                 {#if !current.is_main}<button class="danger" onclick={() => { menu = false; removeTask(); }}><Trash2 size={13} />Borrar tarea</button>{/if}
                 {#if current.is_main && !running}<button onclick={() => (menu = false)}><X size={13} />Nada que hacer aquí</button>{/if}
               </div>
@@ -418,6 +446,15 @@
       </header>
 
       <div class="termbox" class:hidden={tab === "cambios" || tab === "archivo"}>
+        {#if tab === "agente" && current.status === "limited"}
+          <div class="limit">
+            <BatteryWarning size={16} />
+            <div><b>{a.name} se quedó sin tokens</b><small>Otro agente puede seguir justo donde se quedó: mismo código, misma rama, con un resumen de lo que llevaba.</small></div>
+            {#each others as id}
+              <button class="btn" class:blue={id === snap?.settings.fallback_agent} disabled={!installed.includes(id)} title={installed.includes(id) ? `Continuar con ${AGENTS[id].name}` : "No está instalado en esta compu"} onclick={() => handoff(current!, id)}><AgentLogo {id} size={13} />{AGENTS[id].name.replace(" CLI", "").replace(" Code", "")}</button>
+            {/each}
+          </div>
+        {/if}
         <Terminal bind:this={termRef} termId={activeTerm} open={tab === "agente" ? openAgent : openExtra} />
         {#if tab === "agente" && !running && current.status !== "waiting"}
           <div class="start">
@@ -488,6 +525,9 @@
   .searchbox { margin: 4px 10px 8px; height: 34px; border-radius: 10px; background: var(--s3); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--text3); }
   .searchbox input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 13px; }
   .searchbox:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--working) 60%, transparent); }
+  .limit { position: absolute; z-index: 3; left: 12px; right: 12px; top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 14%, var(--s1)); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); box-shadow: 0 10px 30px #0008; }
+  .limit div { flex: 1; min-width: 200px; color: var(--text); } .limit small { display: block; color: var(--text2); font-size: 11.5px; margin-top: 1px; }
+  .limit :global(.btn:disabled) { opacity: .4; }
   .sstatus { padding: 4px 6px 6px; border-top: 1px solid var(--line); }
   .top { display: flex; align-items: center; gap: 9px; padding: 12px 14px 6px; }
   .top .logo { width: 24px; height: 24px; margin: 0; }

@@ -54,6 +54,10 @@
       <label><span class="label">Dormir agentes tras (min)</span><input class="field" type="number" min="0" bind:value={s.sleep_after_min} /><small class="dim3">0 = nunca. Un agente listo y sin uso se duerme para liberar RAM.</small></label>
       <label><span class="label">Agente por defecto</span>
         <select class="field" bind:value={s.default_agent}>{#each Object.entries(AGENTS) as [id, a]}<option value={id}>{a.name}</option>{/each}</select></label>
+      <label><span class="label">Si se acaban los tokens, sigue</span>
+        <select class="field" bind:value={s.fallback_agent}><option value="">Preguntarme</option>{#each Object.entries(AGENTS) as [id, a]}<option value={id}>{a.name}</option>{/each}</select>
+        <small class="dim3">Otro agente continúa la tarea en la misma rama, con un resumen de lo que iba.</small></label>
+      <label class="chk"><input type="checkbox" bind:checked={s.auto_handoff} disabled={!s.fallback_agent} /><span>Pasarla solo, sin preguntarme<small class="dim3">Al ver "sin tokens", cambia de agente automáticamente y te avisa.</small></span></label>
       <label><span class="label">Editor</span><input class="field mono" bind:value={s.editor} placeholder="code, zed, cursor…" /><small class="dim3">Comando para "Abrir en editor"</small></label>
     </section>
     <section class="about">
@@ -82,6 +86,8 @@
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   label { display: flex; flex-direction: column; gap: 5px; }
   label small { font-size: 11px; }
+  .chk { flex-direction: row; align-items: flex-start; gap: 8px; padding-top: 22px; cursor: pointer; }
+  .chk input { margin-top: 3px; accent-color: #0a84ff; } .chk small { display: block; margin-top: 2px; }
   .field { background: var(--s2); border: 1px solid var(--line2); border-radius: 9px; padding: 8px 10px; outline: none; width: 100%; user-select: text; }
   .about { flex-direction: row; align-items: center; gap: 12px; padding: 12px; border-radius: 12px; background: var(--s2); }
   .about small { display: block; font-size: 11.5px; line-height: 1.4; margin-top: 2px; }

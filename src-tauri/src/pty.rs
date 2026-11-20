@@ -22,7 +22,18 @@ pub enum Status {
     Done,    // finished its turn
     Asleep,  // process stopped to save RAM, resumable
     Exited,
+    Limited, // ran out of plan usage / tokens: another agent can take over
 }
+
+/// What the CLIs print when your plan's usage runs out (Claude: "5-hour limit reached ∙ resets 3am",
+/// "You've hit your limit · resets…"; Codex: "You've hit your usage limit"; Copilot: premium request quota).
+const LIMIT_SIGNS: &[&str] = &[
+    "usage limit reached", "hit your usage limit", "you've hit your limit", "you have hit your limit",
+    "limit reached ∙ resets", "limit reached · resets", "reached your weekly limit", "reached your session limit",
+    "exceeded your premium request", "premium requests quota", "out of extra usage", "credit balance is too low",
+];
+
+static GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 pub struct Agent {
     pub cmd: &'static str,
@@ -54,6 +65,7 @@ struct Session {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     agent: String,
+    generation: u64, // which process this is (a handoff replaces the process behind the same task id)
     status: Status,
     title: String,
     last_output: Instant,
@@ -120,6 +132,7 @@ impl Ptys {
         let mut reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         self.asleep.lock().unwrap().remove(id);
+        let generation = GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.inner.lock().unwrap().insert(
             id.to_string(),
             Session {
@@ -127,6 +140,7 @@ impl Ptys {
                 master: pair.master,
                 child,
                 agent: agent_name.to_string(),
+                generation,
                 status: if agent_name.is_empty() { Status::Done } else { Status::Working },
                 title: String::new(),
                 last_output: Instant::now(),
@@ -164,9 +178,17 @@ impl Ptys {
                     me.emit_status(&app, &id);
                 }
             }
-            // Process ended (or was put to sleep)
+            // Process ended (or was put to sleep). If it was replaced by a handoff, the new one owns the id.
             let asleep = me.asleep.lock().unwrap().contains_key(&id);
-            me.inner.lock().unwrap().remove(&id);
+            {
+                let mut map = me.inner.lock().unwrap();
+                match map.get(&id) {
+                    Some(s) if s.generation == generation => {
+                        map.remove(&id);
+                    }
+                    _ => return,
+                }
+            }
             let _ = app.emit(
                 "pty-status",
                 StatusEvent { id: id.clone(), status: if asleep { Status::Asleep } else { Status::Exited }, title: String::new() },
@@ -202,6 +224,10 @@ impl Ptys {
             return false; // plain shells/dev servers: no agent status
         }
         let lower = text.to_lowercase();
+        if LIMIT_SIGNS.iter().any(|k| lower.contains(k)) && !lower.contains("approaching") {
+            s.status = Status::Limited;
+            return s.status != before;
+        }
         // Permission / question prompts → needs you
         if lower.contains("do you want to proceed") || lower.contains("do you want to make this edit")
             || lower.contains("do you want to create") || lower.contains("❯ 1. yes")
@@ -211,7 +237,7 @@ impl Ptys {
             // Claude/Codex/Copilot print this on their busy line while they work
             s.status = Status::Working;
             s.last_busy = Instant::now();
-        } else if s.agent != "claude" && s.status != Status::Waiting {
+        } else if s.agent != "claude" && s.status != Status::Waiting && s.status != Status::Limited {
             s.status = Status::Working;
             s.last_busy = Instant::now();
         }
@@ -285,6 +311,64 @@ impl Ptys {
             self.asleep.lock().unwrap().insert(id.to_string(), s.agent.clone());
             let _ = s.child.kill();
         }
+    }
+
+    /// Stop a task's process right away and free its id, so another agent can start under it (handoff).
+    pub fn replace(&self, id: &str) {
+        self.asleep.lock().unwrap().remove(id);
+        if let Some(mut s) = self.inner.lock().unwrap().remove(id) {
+            let _ = s.child.kill();
+        }
+    }
+
+    /// The end of a task's terminal as plain text (escape codes removed): context for a handoff.
+    pub fn tail_text(&self, id: &str, max: usize) -> String {
+        let raw = self.scrollback(id);
+        let mut out = String::new();
+        let mut chars = raw.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\x1b' {
+                match chars.peek() {
+                    Some('[') => {
+                        chars.next();
+                        while let Some(&n) = chars.peek() {
+                            chars.next();
+                            if ('@'..='~').contains(&n) {
+                                break;
+                            }
+                        }
+                    }
+                    Some(']') => {
+                        while let Some(n) = chars.next() {
+                            if n == '\x07' || n == '\\' {
+                                break;
+                            }
+                        }
+                    }
+                    _ => {
+                        chars.next();
+                    }
+                }
+            } else if c == '\n' || !c.is_control() {
+                out.push(c);
+            } else if c == '\r' {
+                out.push('\n');
+            }
+        }
+        let mut lines: Vec<&str> = Vec::new();
+        for l in out.lines().map(str::trim_end).filter(|l| l.trim().chars().any(|c| c.is_alphanumeric())) {
+            if !lines.contains(&l) {
+                lines.push(l);
+            }
+        }
+        let mut text = String::new();
+        for l in lines.iter().rev() {
+            if text.len() + l.len() > max {
+                break;
+            }
+            text = format!("{l}\n{text}");
+        }
+        text
     }
 
     pub fn kill(&self, id: &str) {

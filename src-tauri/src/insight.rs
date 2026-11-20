@@ -186,3 +186,80 @@ fn b64(data: &[u8]) -> String {
     }
     out
 }
+
+/// What another agent needs to pick a Claude task up: what was asked, the plan, and Claude's last words.
+#[derive(Default)]
+pub struct Brief {
+    pub first_ask: String,
+    pub recent_asks: Vec<String>,
+    pub last_words: String,
+    pub todos: Vec<Todo>,
+}
+
+fn user_text(v: &serde_json::Value) -> Option<String> {
+    if v["type"] != "user" || v["isMeta"] == true {
+        return None;
+    }
+    let c = &v["message"]["content"];
+    let t = if let Some(s) = c.as_str() {
+        s.to_string()
+    } else {
+        c.as_array()?.iter().filter(|i| i["type"] == "text").filter_map(|i| i["text"].as_str()).collect::<Vec<_>>().join("\n")
+    };
+    let t = t.trim();
+    // skip tool results, slash-command plumbing and system reminders
+    if t.is_empty() || t.starts_with('<') || t.starts_with("Caveat:") {
+        return None;
+    }
+    Some(t.to_string())
+}
+
+fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s.to_string() }
+}
+
+pub fn brief(cwd: &Path) -> Brief {
+    let mut out = Brief { todos: read(cwd).todos, ..Default::default() };
+    let Some(file) = newest_jsonl(&claude_dir(cwd)) else { return out };
+    let Ok(all) = std::fs::read_to_string(&file) else { return out };
+    let lines: Vec<&str> = all.lines().collect();
+    for line in &lines {
+        if let Some(t) = serde_json::from_str(line).ok().as_ref().and_then(user_text) {
+            out.first_ask = clip(&t, 1500);
+            break;
+        }
+    }
+    for line in lines.iter().rev().take(4000) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        if out.last_words.is_empty() && v["type"] == "assistant" {
+            let t: Vec<&str> = v["message"]["content"].as_array().into_iter().flatten()
+                .filter(|i| i["type"] == "text").filter_map(|i| i["text"].as_str()).collect();
+            let t = t.join("\n");
+            if !t.trim().is_empty() {
+                out.last_words = clip(t.trim(), 1500);
+            }
+        }
+        if out.recent_asks.len() < 4 {
+            if let Some(t) = user_text(&v) {
+                if clip(&t, 1500) != out.first_ask {
+                    out.recent_asks.push(clip(&t, 600));
+                }
+            }
+        }
+        if !out.last_words.is_empty() && out.recent_asks.len() >= 4 {
+            break;
+        }
+    }
+    out.recent_asks.reverse();
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn brief_of_a_real_session() {
+        let home = dirs::home_dir().unwrap();
+        let b = super::brief(&home.join("orca/workspaces/LADY-BUG/whatsapp"));
+        println!("FIRST: {}\nRECENT: {:?}\nLAST: {}\nTODOS: {}", super::clip(&b.first_ask, 200), b.recent_asks.iter().map(|a| super::clip(a, 80)).collect::<Vec<_>>(), super::clip(&b.last_words, 200), b.todos.len());
+    }
+}

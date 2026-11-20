@@ -1,7 +1,7 @@
 // Typed bridge to the Rust side (src-tauri/src/lib.rs).
 import { invoke } from "@tauri-apps/api/core";
 
-export type Status = "working" | "waiting" | "done" | "asleep" | "exited" | "idle";
+export type Status = "working" | "waiting" | "done" | "asleep" | "exited" | "limited" | "idle";
 
 export interface Task {
   path: string;
@@ -36,6 +36,8 @@ export interface Settings {
   sleep_after_min: number;
   default_agent: string;
   editor: string;
+  fallback_agent: string; // who continues when a task's agent runs out of usage ("" = ask)
+  auto_handoff: boolean;
 }
 
 export interface Snapshot {
@@ -94,6 +96,7 @@ export const api = {
   deleteTask: (projectId: string, path: string, deleteBranch: boolean) =>
     invoke<void>("delete_task", { projectId, path, deleteBranch }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  handoff: (path: string, to: string) => invoke<void>("handoff_task", { path, to }),
   envCheck: () => invoke<{ os: string; git: any; gh: any; gh_logged_in: boolean; agents: any[]; orca_found: boolean }>("env_check"),
 };
 
@@ -126,6 +129,7 @@ export const STATUS: Record<Status, { label: string; color: string }> = {
   done: { label: "listo", color: "var(--done)" },
   asleep: { label: "dormido", color: "var(--paused)" },
   exited: { label: "terminado", color: "var(--paused)" },
+  limited: { label: "sin tokens", color: "var(--danger)" },
   idle: { label: "sin agente", color: "var(--text3)" },
 };
 
