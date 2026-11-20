@@ -12,7 +12,7 @@ edition = "2024"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "agentia_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"] # desktop only; mobile builds would add "staticlib", "cdylib"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -30,11 +30,14 @@ tauri-plugin-notification = "2.8.1"
 tauri-plugin-dialog = "2.8.4"
 ureq = { version = "3.5.2", features = ["json"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0" # same one Tauri uses: trim the webview's caches
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = 3
+opt-level = "s" # smaller binary; the hot paths are I/O-bound anyway
 panic = "abort"
 strip = true

@@ -3,6 +3,7 @@
 //! the logins you already have.
 mod env;
 mod git;
+mod handoff;
 mod insight;
 mod pty;
 mod store;
@@ -39,6 +40,7 @@ struct TaskView {
     last_activity: u64,
     session: Option<insight::SessionLine>,
     cwd: String, // where the agent/terminal/files live (worktree, or the project folder for folder tasks)
+    handoff: String, // its .agentia/HANDOFF*.md when it passed between agents, else 
 }
 
 #[derive(Serialize)]
@@ -91,6 +93,7 @@ fn snapshot(app: &App) -> Snapshot {
                 .map(|w| {
                     let meta = st.tasks.get(&w.path).cloned().unwrap_or_default();
                     let session = insight::session_line(Path::new(&w.path));
+                    let handoff = if Path::new(&w.path).join(handoff::FILE).exists() { handoff::FILE.to_string() } else { String::new() };
                     let (status, term_title) = status_of(&statuses, &w.path);
                     TaskView {
                         title: if meta.title.is_empty() { w.branch.rsplit('/').next().unwrap_or(&w.branch).to_string() } else { meta.title },
@@ -105,6 +108,7 @@ fn snapshot(app: &App) -> Snapshot {
                         term_title,
                         created_at: meta.created_at,
                         last_activity: meta.last_activity,
+                        handoff,
                         session,
                     }
                 })
@@ -118,16 +122,19 @@ fn snapshot(app: &App) -> Snapshot {
                     title: p.name.clone(), path: p.path.clone(), cwd: p.path.clone(), branch: String::new(), is_main: true,
                     agent: main_meta.agent, model: main_meta.model, column: String::new(), status, term_title,
                     created_at: 0, last_activity: main_meta.last_activity, session: insight::session_line(folder),
+                    handoff: if folder.join(handoff::FILE).exists() { handoff::FILE.into() } else { String::new() },
                 });
                 let prefix = format!("{}{}", p.path, FOLDER_TASK);
                 for (key, meta) in st.tasks.iter().filter(|(k, _)| k.starts_with(&prefix)) {
                     let (status, term_title) = status_of(&statuses, key);
                     let cwd = if meta.cwd.is_empty() { p.path.clone() } else { meta.cwd.clone() };
+                    let handoff = Some(handoff::file_for(key)).filter(|f| Path::new(&cwd).join(f).exists()).unwrap_or_default();
                     tasks.push(TaskView {
                         title: meta.title.clone(), path: key.clone(), session: insight::session_line(Path::new(&cwd)), cwd,
                         branch: String::new(), is_main: false, agent: meta.agent.clone(), model: meta.model.clone(),
                         column: if meta.column.is_empty() { "trabajando".into() } else { meta.column.clone() },
                         status, term_title, created_at: meta.created_at, last_activity: meta.last_activity,
+                        handoff,
                     });
                 }
             } else if !folder.exists() {
@@ -312,8 +319,8 @@ fn open_task(handle: AppHandle, app: State<App>, path: String, fresh: bool, star
     Ok(String::new())
 }
 
-/// The agent of a task ran out of usage (or you just want a second opinion): stop it and let `to` carry on
-/// in the same folder/branch, starting from a brief of what was asked, done and left to do.
+/// The agent of a task ran out of usage (or you just want another one): stop it and let `to` carry on in the
+/// same folder/branch. The brief goes to `.agentia/HANDOFF.md` (out of git, grows with every handoff).
 #[tauri::command]
 fn handoff_task(handle: AppHandle, app: State<App>, path: String, to: String) -> Res<()> {
     let meta = app.state.lock().unwrap().tasks.get(&path).cloned().unwrap_or_default();
@@ -322,50 +329,24 @@ fn handoff_task(handle: AppHandle, app: State<App>, path: String, to: String) ->
         return Err("Ese ya es el agente de la tarea".into());
     }
     let cwd = if !meta.cwd.is_empty() { meta.cwd.clone() } else { path.split(FOLDER_TASK).next().unwrap_or(&path).to_string() };
-    let name = |a: &str| match a { "codex" => "Codex", "copilot" => "Copilot", "opencode" => "OpenCode", _ => "Claude Code" };
-    let b = insight::brief(Path::new(&cwd));
-    let mut p = format!(
-        "Vas a continuar una tarea que estaba haciendo {} y que se quedó sin uso de su plan. \
-         Todo su trabajo ya está en esta carpeta; no empieces de cero.\n\nTarea: {}\n",
-        name(&from),
-        meta.title
-    );
-    let ask = if !meta.prompt.trim().is_empty() { meta.prompt.trim().to_string() } else { b.first_ask.clone() };
-    if !ask.is_empty() {
-        p += &format!("\nLo que se pidió:\n{ask}\n");
-    }
-    if !b.recent_asks.is_empty() {
-        p += "\nÚltimas indicaciones del usuario:\n";
-        for a in &b.recent_asks {
-            p += &format!("- {a}\n");
-        }
-    }
-    if !b.todos.is_empty() {
-        p += "\nPlan (✓ hecho, → en curso, · pendiente):\n";
-        for t in &b.todos {
-            let m = match t.status.as_str() { "completed" => "✓", "in_progress" => "→", _ => "·" };
-            p += &format!("{m} {}\n", t.content);
-        }
-    }
-    if !b.last_words.is_empty() {
-        p += &format!("\nLo último que dijo {}:\n{}\n", name(&from), b.last_words);
-    } else if from != "claude" {
-        let tail = app.ptys.tail_text(&path, 1500);
-        if !tail.trim().is_empty() {
-            p += &format!("\nFinal de su terminal:\n{tail}\n");
-        }
-    }
-    if let Ok(c) = git::changes(Path::new(&cwd)) {
-        if !c.files.is_empty() {
-            p += &format!("\nArchivos que ya cambió (contra {}):\n", c.base);
-            for f in c.files.iter().take(40) {
-                p += &format!("- {} (+{} −{})\n", f.path, f.added, f.removed);
-            }
-        }
-    }
-    p += "\nRevisa el estado con git status / git diff, confirma qué falta y sigue desde ahí. Contesta en el idioma del usuario.";
+    let dir = Path::new(&cwd);
+    let out_of_usage = app.ptys.statuses().get(&path).map(|(s, _)| *s == pty::Status::Limited).unwrap_or(false);
+    let brief = handoff::brief(&from, dir);
+    let git_repo = is_git(dir);
+    let h = handoff::Handoff {
+        title: &meta.title,
+        ask: &meta.prompt,
+        from: &from,
+        to: &to,
+        out_of_usage,
+        branch: &if git_repo { git::git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).map(|b| b.trim().to_string()).unwrap_or_default() } else { String::new() },
+        changes: if git_repo { git::changes(dir).ok() } else { None },
+        terminal_tail: if brief.last_words.is_empty() { app.ptys.tail_text(&path, 2500) } else { String::new() },
+    };
+    let file = handoff::file_for(&path);
+    let prompt = handoff::write(dir, &file, &h, &brief).map_err(|e| format!("No pude escribir {file}: {e}"))?;
     app.ptys.replace(&path);
-    app.ptys.spawn(&handle, &path, &cwd, &to, &p, &meta.model, false).map_err(err)?;
+    app.ptys.spawn(&handle, &path, &cwd, &to, &prompt, &meta.model, false).map_err(err)?;
     let mut st = app.state.lock().unwrap();
     let e = st.tasks.entry(path.clone()).or_default();
     e.agent = to;
@@ -613,6 +594,13 @@ fn remove_project(app: State<App>, id: String) -> Res<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux: WebKit's DMA-BUF renderer keeps ~50 MB of extra GPU buffers around (measured 345 → 295 MB);
+    // the shared-memory path is plenty for a UI like this. Respect the variable if the user set it.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // SAFETY: first thing in main, before any other thread exists
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    }
     let mut st = store::load();
     if !st.imported_from_orca && st.projects.is_empty() {
         let _ = store::import_from_orca(&mut st); // first launch: bring your Orca projects
@@ -633,6 +621,23 @@ pub fn run() {
         .manage(app)
         .setup(move |a| {
             ptys.start_ticker(a.handle().clone(), sleep_after.clone());
+            #[cfg(target_os = "linux")]
+            if let Some(w) = a.get_webview_window("main") {
+                // One local page, no browsing: no back/forward page cache, smallest memory caches, no WebGL/audio/media.
+                let _ = w.with_webview(|wv| {
+                    use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};
+                    let v = wv.inner();
+                    if let Some(ctx) = v.context() {
+                        ctx.set_cache_model(CacheModel::DocumentViewer);
+                    }
+                    if let Some(s) = WebViewExt::settings(&v) {
+                        s.set_enable_page_cache(false);
+                        s.set_enable_webgl(false);
+                        s.set_enable_webaudio(false);
+                        s.set_enable_media(false);
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

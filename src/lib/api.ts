@@ -17,6 +17,7 @@ export interface Task {
   last_activity: number;
   session: { text: string; at: number } | null;
   cwd: string; // folder where its agent, terminals and files live
+  handoff: string; // passed between agents: its .agentia/HANDOFF*.md ("" = never)
 }
 
 export interface Project {

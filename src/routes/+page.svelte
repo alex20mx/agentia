@@ -205,7 +205,7 @@
       await api.handoff(t.path, to);
       await refresh();
       if (t.path === selected) { tab = "agente"; termRef?.reload(); }
-      const msg = `${AGENTS[to].name} siguió con "${t.title}"${auto ? ` (${from} se quedó sin tokens)` : ""}`;
+      const msg = `${AGENTS[to].name} siguió con "${t.title}"${auto ? ` (${from} se quedó sin tokens)` : ""} · resumen en HANDOFF.md`;
       flash(msg);
       if (auto) notify("Tarea pasada a otro agente", msg);
     } catch (e) { flash(String(e)); }
@@ -434,6 +434,7 @@
           {#if current.project.kind === "git"}<span class="chip"><GitBranch size={12} />{current.branch || "—"}{#if changes && !current.is_main} → {changes.base}{/if}</span>
           {:else}<span class="chip">Carpeta sin git · sin rama propia</span>{/if}
           <span class="chip mono"><Folder size={12} />{current.cwd.replace(/^\/home\/[^/]+/, "~")}</span>
+          {#if current.handoff}<button class="chip srv2" title="El resumen que se pasan los agentes entre relevos" onclick={() => { openFile = current!.handoff; tab = "archivo"; }}><ArrowRightLeft size={12} />HANDOFF.md</button>{/if}
           {#each servers[current.path] ?? [] as sv (sv.url)}
             <button class="chip srv" title="Ver tu app en una ventana aparte" onclick={() => api.openPreview(sv.url).catch((e) => flash(String(e)))}><Globe size={12} />{sv.url.replace(/^https?:\/\//, "")}</button>
           {/each}
@@ -547,6 +548,7 @@
   .searchbox { margin: 4px 10px 8px; height: 34px; border-radius: 10px; background: var(--s3); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--text3); }
   .searchbox input { flex: 1; min-width: 0; background: none; border: 0; outline: none; font-size: 13px; }
   .searchbox:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--working) 60%, transparent); }
+  .srv2 { cursor: pointer; } .srv2:hover { background: var(--s3); color: var(--text); }
   .srv { color: var(--done); cursor: pointer; } .srv:hover { background: color-mix(in srgb, var(--done) 14%, transparent); }
   .limit { position: absolute; z-index: 3; left: 12px; right: 12px; top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 14%, var(--s1)); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); box-shadow: 0 10px 30px #0008; }
   .limit div { flex: 1; min-width: 200px; color: var(--text); } .limit small { display: block; color: var(--text2); font-size: 11.5px; margin-top: 1px; }

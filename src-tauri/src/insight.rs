@@ -151,6 +151,18 @@ pub fn session_line(cwd: &Path) -> Option<SessionLine> {
 
 /// A project's own icon: favicon / logo found in the repo (as a data URL), or "shopify" for themes/apps.
 pub fn project_icon(repo: &Path) -> String {
+    // read once per run: the sidebar refreshes every 15 s and icons almost never change
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, String>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(i) = cache.lock().unwrap().get(repo) {
+        return i.clone();
+    }
+    let icon = find_icon(repo);
+    cache.lock().unwrap().insert(repo.to_path_buf(), icon.clone());
+    icon
+}
+
+fn find_icon(repo: &Path) -> String {
     const CANDIDATES: &[&str] = &[
         "public/favicon.svg", "public/logo.svg", "public/icon.svg", "app/icon.svg", "src/app/icon.svg", "static/favicon.svg",
         "public/favicon.png", "public/apple-touch-icon.png", "public/logo.png", "public/icon.png", "app/icon.png",
