@@ -1,6 +1,7 @@
 //! Agentia — run many coding agents (Claude Code, Codex, Copilot, OpenCode) in parallel,
 //! one git worktree per task. No API keys: it only launches the official CLIs, which use
 //! the logins you already have.
+mod env;
 mod git;
 mod insight;
 mod pty;
@@ -37,6 +38,7 @@ struct TaskView {
     created_at: u64,
     last_activity: u64,
     session: Option<insight::SessionLine>,
+    cwd: String, // where the agent/terminal/files live (worktree, or the project folder for folder tasks)
 }
 
 #[derive(Serialize)]
@@ -47,6 +49,7 @@ struct ProjectView {
     collapsed: bool,
     error: String,
     icon: String,
+    kind: String, // "git" | "folder" (not a repository: tasks run in the folder itself, no branches)
     tasks: Vec<TaskView>,
 }
 
@@ -56,6 +59,19 @@ struct Snapshot {
     settings: store::Settings,
 }
 
+const FOLDER_TASK: &str = "#tarea/";
+
+fn is_git(path: &Path) -> bool {
+    git::git(path, &["rev-parse", "--git-dir"]).is_ok()
+}
+
+fn status_of(statuses: &std::collections::HashMap<String, (pty::Status, String)>, id: &str) -> (String, String) {
+    statuses
+        .get(id)
+        .map(|(s, t)| (serde_json::to_value(s).unwrap().as_str().unwrap_or("idle").to_string(), t.clone()))
+        .unwrap_or_else(|| ("idle".into(), String::new()))
+}
+
 fn snapshot(app: &App) -> Snapshot {
     let st = app.state.lock().unwrap().clone();
     let statuses = app.ptys.statuses();
@@ -63,21 +79,21 @@ fn snapshot(app: &App) -> Snapshot {
         .projects
         .iter()
         .map(|p| {
-            let (wts, error) = match git::list_worktrees(Path::new(&p.path)) {
+            let folder = Path::new(&p.path);
+            let git_repo = is_git(folder);
+            let (wts, mut error) = match git::list_worktrees(folder) {
                 Ok(w) => (w, String::new()),
                 Err(e) => (vec![], e.to_string()),
             };
-            let tasks = wts
+            let mut tasks: Vec<TaskView> = wts
                 .into_iter()
                 .map(|w| {
                     let meta = st.tasks.get(&w.path).cloned().unwrap_or_default();
                     let session = insight::session_line(Path::new(&w.path));
-                    let (status, term_title) = statuses
-                        .get(&w.path)
-                        .map(|(s, t)| (serde_json::to_value(s).unwrap().as_str().unwrap_or("idle").to_string(), t.clone()))
-                        .unwrap_or_else(|| ("idle".into(), String::new()));
+                    let (status, term_title) = status_of(&statuses, &w.path);
                     TaskView {
                         title: if meta.title.is_empty() { w.branch.rsplit('/').next().unwrap_or(&w.branch).to_string() } else { meta.title },
+                        cwd: w.path.clone(),
                         path: w.path,
                         branch: w.branch,
                         is_main: w.is_main,
@@ -92,8 +108,33 @@ fn snapshot(app: &App) -> Snapshot {
                     }
                 })
                 .collect();
+            if !git_repo && folder.is_dir() {
+                // Plain folder: the folder itself + its tasks (agents working directly in it)
+                error.clear();
+                let (status, term_title) = status_of(&statuses, &p.path);
+                let main_meta = st.tasks.get(&p.path).cloned().unwrap_or_default();
+                tasks.push(TaskView {
+                    title: p.name.clone(), path: p.path.clone(), cwd: p.path.clone(), branch: String::new(), is_main: true,
+                    agent: main_meta.agent, model: main_meta.model, column: String::new(), status, term_title,
+                    created_at: 0, last_activity: main_meta.last_activity, session: insight::session_line(folder),
+                });
+                let prefix = format!("{}{}", p.path, FOLDER_TASK);
+                for (key, meta) in st.tasks.iter().filter(|(k, _)| k.starts_with(&prefix)) {
+                    let (status, term_title) = status_of(&statuses, key);
+                    let cwd = if meta.cwd.is_empty() { p.path.clone() } else { meta.cwd.clone() };
+                    tasks.push(TaskView {
+                        title: meta.title.clone(), path: key.clone(), session: insight::session_line(Path::new(&cwd)), cwd,
+                        branch: String::new(), is_main: false, agent: meta.agent.clone(), model: meta.model.clone(),
+                        column: if meta.column.is_empty() { "trabajando".into() } else { meta.column.clone() },
+                        status, term_title, created_at: meta.created_at, last_activity: meta.last_activity,
+                    });
+                }
+            } else if !folder.exists() {
+                error = "La carpeta ya no existe".into();
+            }
+            let kind = if git_repo { "git" } else { "folder" }.to_string();
             let icon = insight::project_icon(Path::new(&p.path));
-            ProjectView { id: p.id.clone(), name: p.name.clone(), path: p.path.clone(), collapsed: p.collapsed, error, icon, tasks }
+            ProjectView { id: p.id.clone(), name: p.name.clone(), path: p.path.clone(), collapsed: p.collapsed, error, icon, kind, tasks }
         })
         .collect();
     Snapshot { projects, settings: st.settings }
@@ -115,7 +156,9 @@ fn import_orca(app: State<App>) -> Res<usize> {
 #[tauri::command]
 fn add_project(app: State<App>, path: String) -> Res<()> {
     let p = PathBuf::from(&path);
-    git::git(&p, &["rev-parse", "--git-dir"]).map_err(|_| "Esa carpeta no es un repositorio git".to_string())?;
+    if !p.is_dir() {
+        return Err("Esa carpeta no existe".into());
+    }
     let mut st = app.state.lock().unwrap();
     if !st.projects.iter().any(|x| x.path == path) {
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.clone());
@@ -151,6 +194,7 @@ struct Created {
     path: String,
     branch: String,
     copied: Vec<String>,
+    folder: bool, // created in a plain folder (no branch of its own)
 }
 
 #[tauri::command]
@@ -158,20 +202,51 @@ fn preview_task(app: State<App>, project_id: String, title: String) -> Res<Creat
     let st = app.state.lock().unwrap();
     let p = st.projects.iter().find(|p| p.id == project_id).ok_or("Proyecto no encontrado")?;
     let slug = git::slug(&title);
+    if !is_git(Path::new(&p.path)) {
+        return Ok(Created { path: p.path.clone(), branch: String::new(), copied: vec![], folder: true });
+    }
     let branch = format!("{}/{}", st.settings.branch_prefix, slug);
     let path = Path::new(&st.settings.workspace_dir).join(&p.name).join(&slug);
-    Ok(Created { path: path.to_string_lossy().into(), branch, copied: vec![] })
+    Ok(Created { path: path.to_string_lossy().into(), branch, copied: vec![], folder: false })
 }
 
 #[tauri::command]
 fn default_base(app: State<App>, project_id: String) -> Res<String> {
     let st = app.state.lock().unwrap();
     let p = st.projects.iter().find(|p| p.id == project_id).ok_or("Proyecto no encontrado")?;
+    if !is_git(Path::new(&p.path)) {
+        return Ok(String::new());
+    }
     Ok(git::default_base(Path::new(&p.path)))
 }
 
 #[tauri::command]
 fn create_task(handle: AppHandle, app: State<App>, task: NewTask) -> Res<Created> {
+    // Plain folder (not a repo): the task runs right in the folder, no worktree/branch
+    let folder_path = {
+        let st = app.state.lock().unwrap();
+        let p = st.projects.iter().find(|p| p.id == task.project_id).ok_or("Proyecto no encontrado")?;
+        if is_git(Path::new(&p.path)) { None } else { Some(p.path.clone()) }
+    };
+    if let Some(folder) = folder_path {
+        let key = format!("{folder}{FOLDER_TASK}{}", git::slug(&task.title));
+        {
+            let mut st = app.state.lock().unwrap();
+            if st.tasks.contains_key(&key) {
+                return Err("Ya hay una tarea con ese nombre en esta carpeta".into());
+            }
+            st.tasks.insert(key.clone(), store::TaskMeta {
+                title: task.title.clone(), agent: task.agent.clone(), model: task.model.clone(),
+                column: if task.start { "trabajando".into() } else { "por-hacer".into() },
+                created_at: store::now(), last_activity: store::now(), cwd: folder.clone(),
+            });
+            store::save(&st).map_err(err)?;
+        }
+        if task.start {
+            app.ptys.spawn(&handle, &key, &folder, &task.agent, &task.prompt, &task.model, false).map_err(err)?;
+        }
+        return Ok(Created { path: key, branch: String::new(), copied: vec![], folder: true });
+    }
     let (repo, path, branch, copied) = {
         let st = app.state.lock().unwrap();
         let p = st.projects.iter().find(|p| p.id == task.project_id).ok_or("Proyecto no encontrado")?;
@@ -200,6 +275,7 @@ fn create_task(handle: AppHandle, app: State<App>, task: NewTask) -> Res<Created
                 column: if task.start { "trabajando".into() } else { "por-hacer".into() },
                 created_at: store::now(),
                 last_activity: store::now(),
+                cwd: String::new(),
             },
         );
         store::save(&st).map_err(err)?;
@@ -207,7 +283,7 @@ fn create_task(handle: AppHandle, app: State<App>, task: NewTask) -> Res<Created
     if task.start {
         app.ptys.spawn(&handle, &key, &key, &task.agent, &task.prompt, &task.model, false).map_err(err)?;
     }
-    Ok(Created { path: key, branch, copied })
+    Ok(Created { path: key, branch, copied, folder: false })
 }
 
 /// Open a task's terminal: running → nothing to do; asleep or not started → start/resume its agent.
@@ -221,7 +297,8 @@ fn open_task(handle: AppHandle, app: State<App>, path: String, fresh: bool, star
     }
     let meta = app.state.lock().unwrap().tasks.get(&path).cloned().unwrap_or_default();
     let agent = app.ptys.asleep_agent(&path).unwrap_or(if meta.agent.is_empty() { "claude".into() } else { meta.agent.clone() });
-    app.ptys.spawn(&handle, &path, &path, &agent, "", &meta.model, !fresh).map_err(err)?;
+    let cwd = if !meta.cwd.is_empty() { meta.cwd.clone() } else { path.split(FOLDER_TASK).next().unwrap_or(&path).to_string() };
+    app.ptys.spawn(&handle, &path, &cwd, &agent, "", &meta.model, !fresh).map_err(err)?;
     {
         let mut st = app.state.lock().unwrap();
         let e = st.tasks.entry(path.clone()).or_default();
@@ -268,6 +345,12 @@ fn set_column(app: State<App>, path: String, column: String) -> Res<()> {
 #[tauri::command]
 fn delete_task(app: State<App>, project_id: String, path: String, delete_branch: bool) -> Res<()> {
     app.ptys.kill(&path);
+    if path.contains(FOLDER_TASK) {
+        // folder task: nothing on disk belongs to it, just forget it
+        let mut st = app.state.lock().unwrap();
+        st.tasks.remove(&path);
+        return store::save(&st).map_err(err);
+    }
     let repo = {
         let st = app.state.lock().unwrap();
         PathBuf::from(&st.projects.iter().find(|p| p.id == project_id).ok_or("Proyecto no encontrado")?.path)
@@ -280,6 +363,28 @@ fn delete_task(app: State<App>, project_id: String, path: String, delete_branch:
     let mut st = app.state.lock().unwrap();
     st.tasks.remove(&path);
     store::save(&st).map_err(err)
+}
+
+/// Turn a plain folder into a git repository (only when the user asks), so its tasks get their own branches.
+#[tauri::command]
+fn init_git(app: State<App>, project_id: String) -> Res<()> {
+    let path = {
+        let st = app.state.lock().unwrap();
+        PathBuf::from(&st.projects.iter().find(|p| p.id == project_id).ok_or("Proyecto no encontrado")?.path)
+    };
+    if is_git(&path) {
+        return Ok(());
+    }
+    git::git(&path, &["init", "-b", "main"]).map_err(err)?;
+    git::git(&path, &["add", "-A"]).map_err(err)?;
+    git::git(&path, &["commit", "-m", "Inicial (Agentia)"])
+        .map_err(|e| format!("Se creó el repositorio pero no el primer commit: {e}. Configura git con `git config --global user.name` y `user.email`."))?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn env_check() -> env::EnvReport {
+    tauri::async_runtime::spawn_blocking(env::check).await.expect("env check")
 }
 
 #[tauri::command]
@@ -456,7 +561,9 @@ pub fn run() {
             rename_task,
             remove_project,
             list_files,
-            read_file
+            read_file,
+            init_git,
+            env_check
         ])
         .build(tauri::generate_context!())
         .expect("no se pudo iniciar Agentia")

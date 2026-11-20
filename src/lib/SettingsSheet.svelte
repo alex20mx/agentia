@@ -3,8 +3,8 @@
   import { open as pickFolder } from "@tauri-apps/plugin-dialog";
   import { X, FolderPlus, Trash2, Download } from "@lucide/svelte";
 
-  let { settings, projects, onClose, onSaved, onToast }: {
-    settings: Settings; projects: Project[]; onClose: () => void; onSaved: () => void; onToast: (m: string) => void;
+  let { settings, projects, onClose, onSaved, onToast, onWelcome }: {
+    settings: Settings; projects: Project[]; onClose: () => void; onSaved: () => void; onToast: (m: string) => void; onWelcome?: () => void;
   } = $props();
 
   let s = $state<Settings>({ ...settings });
@@ -18,7 +18,7 @@
     } catch (e) { onToast(String(e)); }
   }
   async function addProject() {
-    const dir = await pickFolder({ directory: true, title: "Elige la carpeta del proyecto (repositorio git)" });
+    const dir = await pickFolder({ directory: true, title: "Elige la carpeta del proyecto (repositorio git o carpeta normal)" });
     if (!dir || Array.isArray(dir)) return;
     try { await api.addProject(dir); onToast("Proyecto agregado"); onSaved(); } catch (e) { onToast(String(e)); }
   }
@@ -61,12 +61,12 @@
       <div><b>Agentia</b><small class="dim3">Sin API keys: usa las sesiones que ya tienes en Claude, Codex, Copilot y OpenCode. Nada sale de tu compu salvo hacia las APIs oficiales para ver tu uso.</small></div>
     </section>
   </div>
-  <footer><button class="btn" onclick={onClose}>Cancelar</button><button class="btn blue" onclick={save}>Guardar</button></footer>
+  <footer><button class="btn" style="margin-right:auto" onclick={() => onWelcome?.()}>Ver la bienvenida otra vez</button><button class="btn" onclick={onClose}>Cancelar</button><button class="btn blue" onclick={save}>Guardar</button></footer>
 </div>
 
 <style>
   .scrim { position: fixed; inset: 0; background: #0009; z-index: 20; }
-  .sheet { position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(680px, 94vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px #000c; }
+  .sheet { position: fixed; z-index: 21; inset: 0; margin: auto; height: fit-content; /* centered by layout (pixel-snapped), not transform: a translate(-50%) can land on half pixels and blur text */ width: min(680px, 94vw); max-height: 88vh; display: flex; flex-direction: column; box-shadow: 0 30px 80px #000c; }
   header { display: flex; align-items: center; padding: 16px 18px; border-bottom: 1px solid var(--line); }
   header b { font-family: var(--display); font-size: 18px; }
   .x { margin-left: auto; width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; }

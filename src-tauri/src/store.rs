@@ -28,6 +28,8 @@ pub struct TaskMeta {
     pub created_at: u64,
     #[serde(default)]
     pub last_activity: u64,
+    #[serde(default)]
+    pub cwd: String, // folder tasks (projects that aren't git repos) run here; empty = the worktree itself
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

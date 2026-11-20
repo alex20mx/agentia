@@ -138,7 +138,7 @@
   .ln.h { color: #64a8ff; background: #0a84ff12; margin-top: 4px; }
   .empty { padding: 30px; text-align: center; }
   .scrim { position: fixed; inset: 0; background: #0009; z-index: 20; }
-  .prsheet { position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 520px; padding: 18px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 30px 80px #000c; }
+  .prsheet { position: fixed; z-index: 21; inset: 0; margin: auto; height: fit-content; /* centered by layout (pixel-snapped), not transform: a translate(-50%) can land on half pixels and blur text */ width: 520px; padding: 18px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 30px 80px #000c; }
   .pt { font-family: var(--display); font-size: 17px; }
   .draft { display: flex; gap: 8px; align-items: center; font-weight: 600; }
   .pb { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }

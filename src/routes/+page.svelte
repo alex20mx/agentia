@@ -14,6 +14,7 @@
   import SettingsSheet from "$lib/SettingsSheet.svelte";
   import UsageBar from "$lib/UsageBar.svelte";
   import FileView from "$lib/FileView.svelte";
+  import Welcome from "$lib/Welcome.svelte";
   import AgentLogo from "$lib/AgentLogo.svelte";
   import {
     ListTodo, KanbanSquare, Settings2, Search, Plus, ChevronDown, ChevronRight, GitBranch, Folder, Palette,
@@ -41,6 +42,8 @@
   let scripts = $state<string[]>([]);
   let showRun = $state(false);
   let showFilters = $state(false);
+  // first run → welcome/setup flow (also reachable from Ajustes)
+  let showWelcome = $state((() => { try { return !localStorage.getItem("agentia-onboarded"); } catch { return false; } })());
   let termRef = $state<{ reload: () => void; focus: () => void } | null>(null);
   let changesRef = $state<{ openPr: (t: string) => void } | null>(null);
 
@@ -132,9 +135,9 @@
 
   // Changes of the selected task (only this worktree, every 6 s)
   $effect(() => {
-    const t = current?.path;
+    const t = current?.cwd;
     changes = null;
-    if (!t) return;
+    if (!t || current?.project.kind === "folder") return; // plain folders have no git changes
     const load = () => api.changes(t).then((c) => (changes = c)).catch(() => (changes = null));
     load();
     const iv = setInterval(load, 6000);
@@ -142,7 +145,7 @@
   });
   // Run scripts for the "+" menu
   $effect(() => {
-    const t = current?.path;
+    const t = current?.cwd;
     scripts = [];
     if (t) api.scripts(t).then((s) => (scripts = s)).catch(() => {});
   });
@@ -162,7 +165,7 @@
   const openAgent = $derived(current ? () => api.openTask(current.path, false) : null);
   const openExtra = $derived.by(() => {
     const t = extra.find((x) => x.id === tab);
-    return t && current ? () => api.openTerminal(t.id, current.path, t.command) : null;
+    return t && current ? () => api.openTerminal(t.id, current.cwd, t.command) : null;
   });
 
   async function startAgent() {
@@ -290,7 +293,7 @@
               {#if main}
                 <button class="task" class:sel={main.path === selected} onclick={() => select(main.path)}>
                   <i class="st" style="background:{main.status !== 'idle' ? STATUS[main.status].color : 'var(--text3)'}"></i>
-                  <span class="tt"><span class="tr1"><span class="tn">{main.branch || "principal"}</span><span class="tag">principal</span></span></span>
+                  <span class="tt"><span class="tr1"><span class="tn">{p.kind === "folder" ? "carpeta" : main.branch || "principal"}</span><span class="tag">{p.kind === "folder" ? "sin git" : "principal"}</span></span></span>
                 </button>
               {/if}
               {#each tasks as t (t.path)}
@@ -299,7 +302,7 @@
                   <span class="tt">
                     <span class="tr1"><span class="tn">{t.title}</span>
                       {#if t.status !== "idle" && t.status !== "done"}<span class="pill" style="background:color-mix(in srgb, {STATUS[t.status].color} 16%, transparent);color:{STATUS[t.status].color}">{STATUS[t.status].label}</span>{/if}</span>
-                    <span class="tr2 mono">{t.branch || "—"}</span>
+                    <span class="tr2 mono">{t.branch || (p.kind === "folder" ? "en la carpeta" : "—")}</span>
                     {#if t.session?.text || t.agent}
                       <span class="tr3">
                         {#if t.status === "done"}<CheckCircle2 size={12} class="ok" />{/if}
@@ -358,13 +361,13 @@
           {/if}
           <span class="pill" style="background:color-mix(in srgb, {STATUS[current.status].color} 16%, transparent);color:{STATUS[current.status].color}">{STATUS[current.status].label}</span>
           <span class="grow"></span>
-          <button class="btn" title="Abrir la carpeta en tu editor" onclick={() => act(() => api.openInEditor(current!.path), "Abriendo en tu editor…")}><Code2 size={14} /><span>Editor</span></button>
+          <button class="btn" title="Abrir la carpeta en tu editor" onclick={() => act(() => api.openInEditor(current!.cwd), "Abriendo en tu editor…")}><Code2 size={14} /><span>Editor</span></button>
           {#if running}
             <button class="btn" title="Dormir: libera su RAM, la conversación se guarda" onclick={() => act(() => api.sleep(current!.path), "Agente dormido: su RAM quedó libre")}><Moon size={14} /><span>Dormir</span></button>
           {:else if current.status === "asleep"}
             <button class="btn" onclick={startAgent}><Sun size={14} /><span>Despertar</span></button>
           {/if}
-          {#if !current.is_main}
+          {#if !current.is_main && current.project.kind === "git"}
             <button class="btn primary" onclick={() => { tab = "cambios"; setTimeout(() => changesRef?.openPr(current!.title), 60); }}><GitPullRequest size={14} /><span>Crear PR</span></button>
           {/if}
           <div class="mw">
@@ -381,8 +384,9 @@
         </div>
         <div class="meta">
           {#if current.agent || !current.is_main}<span class="chip"><AgentLogo id={current.agent || "claude"} size={13} />{a.name}{current.model ? ` · ${current.model}` : ""}</span>{/if}
-          <span class="chip"><GitBranch size={12} />{current.branch || "—"}{#if changes && !current.is_main} → {changes.base}{/if}</span>
-          <span class="chip mono"><Folder size={12} />{current.path.replace(/^\/home\/[^/]+/, "~")}</span>
+          {#if current.project.kind === "git"}<span class="chip"><GitBranch size={12} />{current.branch || "—"}{#if changes && !current.is_main} → {changes.base}{/if}</span>
+          {:else}<span class="chip">Carpeta sin git · sin rama propia</span>{/if}
+          <span class="chip mono"><Folder size={12} />{current.cwd.replace(/^\/home\/[^/]+/, "~")}</span>
           {#if changes?.files.length}<span class="chip"><span class="add">+{changes.added}</span><span class="del">−{changes.removed}</span></span>{/if}
         </div>
         <div class="tabs">
@@ -432,10 +436,10 @@
         {/if}
       </div>
       {#if tab === "cambios"}
-        <ChangesView bind:this={changesRef} path={current.path} {changes} focusFile={focusChange} onChanged={() => api.changes(current!.path).then((c) => (changes = c))} onToast={flash} />
+        <ChangesView bind:this={changesRef} path={current.cwd} {changes} focusFile={focusChange} onChanged={() => api.changes(current!.cwd).then((c) => (changes = c))} onToast={flash} />
       {/if}
       {#if tab === "archivo" && openFile}
-        <FileView path={current.path} file={openFile} onEditor={() => act(() => api.openInEditor(current!.path), "Abriendo en tu editor…")} />
+        <FileView path={current.cwd} file={openFile} onEditor={() => act(() => api.openInEditor(current!.cwd), "Abriendo en tu editor…")} />
       {/if}
     {:else}
       <div class="welcome">
@@ -447,7 +451,7 @@
     {/if}
   </main>
 
-  <Inspector path={current?.path ?? null} {changes} active={current?.status === "working"}
+  <Inspector path={current?.cwd ?? null} {changes} active={current?.status === "working"}
     onOpenFile={(f) => { openFile = f; tab = "archivo"; }}
     onOpenChange={(f) => { focusChange = f; tab = "cambios"; }} />
   {/if}
@@ -459,10 +463,17 @@
 {#if showNew && snap}
   <NewTask projects={snap.projects} initialProject={current?.project.id ?? ""} defaultAgent={snap.settings.default_agent}
     onClose={() => (showNew = false)}
+    onConverted={async () => { await refresh(); flash("Listo: ahora es un repositorio git"); }}
     onCreated={async (path) => { showNew = false; await refresh(); select(path); flash("Tarea creada y agente en marcha"); }} />
 {/if}
 {#if showSettings && snap}
-  <SettingsSheet settings={snap.settings} projects={snap.projects} onClose={() => (showSettings = false)} onSaved={refresh} onToast={flash} />
+  <SettingsSheet settings={snap.settings} projects={snap.projects} onClose={() => (showSettings = false)} onSaved={refresh} onToast={flash}
+    onWelcome={() => { showSettings = false; showWelcome = true; }} />
+{/if}
+
+{#if showWelcome && snap}
+  <Welcome settings={snap.settings} {theme} onTheme={(t) => (theme = t)} onToast={flash}
+    onDone={async () => { showWelcome = false; await refresh(); }} />
 {/if}
 
 {#if toast}<div class="toast">{toast}</div>{/if}
@@ -583,7 +594,7 @@
   .welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
   .big { font-family: var(--display); font-size: 44px; font-weight: 800; letter-spacing: -1px; }
   /* status bar */
-  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--s1); border: 1px solid var(--line2);
+  .toast { position: fixed; bottom: 22px; left: 0; right: 0; margin: 0 auto; width: fit-content; background: var(--s1); border: 1px solid var(--line2);
     padding: 10px 16px; border-radius: 12px; font-weight: 600; z-index: 30; box-shadow: 0 10px 30px #000a; }
   /* narrow windows */
   @media (max-width: 1350px) { .app { grid-template-columns: 270px 1fr; } .app :global(.insp) { display: none; } }

@@ -16,6 +16,7 @@ export interface Task {
   created_at: number;
   last_activity: number;
   session: { text: string; at: number } | null;
+  cwd: string; // folder where its agent, terminals and files live
 }
 
 export interface Project {
@@ -25,6 +26,7 @@ export interface Project {
   collapsed: boolean;
   error: string;
   icon: string; // data URL, "shopify", or "" (folder)
+  kind: "git" | "folder"; // folder = not a git repo: tasks run in the folder itself, no branches
   tasks: Task[];
 }
 
@@ -58,12 +60,13 @@ export const api = {
   addProject: (path: string) => invoke<void>("add_project", { path }),
   setCollapsed: (id: string, collapsed: boolean) => invoke<void>("set_collapsed", { id, collapsed }),
   preview: (projectId: string, title: string) =>
-    invoke<{ path: string; branch: string }>("preview_task", { projectId, title }),
+    invoke<{ path: string; branch: string; folder: boolean }>("preview_task", { projectId, title }),
+  initGit: (projectId: string) => invoke<void>("init_git", { projectId }),
   defaultBase: (projectId: string) => invoke<string>("default_base", { projectId }),
   createTask: (task: {
     project_id: string; title: string; agent: string; model: string; prompt: string;
     base: string; copy_env: boolean; start: boolean;
-  }) => invoke<{ path: string; branch: string; copied: string[] }>("create_task", { task }),
+  }) => invoke<{ path: string; branch: string; copied: string[]; folder: boolean }>("create_task", { task }),
   openTask: (path: string, start = true, fresh = false) => invoke<string>("open_task", { path, fresh, start }),
   openTerminal: (id: string, cwd: string, command = "") => invoke<string>("open_terminal", { id, cwd, command }),
   scripts: (path: string) => invoke<string[]>("task_scripts", { path }),
@@ -91,6 +94,7 @@ export const api = {
   deleteTask: (projectId: string, path: string, deleteBranch: boolean) =>
     invoke<void>("delete_task", { projectId, path, deleteBranch }),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  envCheck: () => invoke<{ os: string; git: any; gh: any; gh_logged_in: boolean; agents: any[]; orca_found: boolean }>("env_check"),
 };
 
 export const PROVIDERS: Record<string, { name: string; glyph: string; color: string }> = {
