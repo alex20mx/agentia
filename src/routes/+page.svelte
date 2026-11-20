@@ -19,7 +19,7 @@
   import {
     ListTodo, KanbanSquare, Settings2, Search, Plus, ChevronDown, ChevronRight, GitBranch, Folder, Palette,
     Moon, Sun, Square, GitPullRequest, Code2, Terminal as TermIcon, FileDiff, Bell,
-    Play, X, Trash2, ArrowRightLeft, BatteryWarning, Globe, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
+    Play, X, Trash2, ArrowRightLeft, BatteryWarning, Globe, ImagePlus, FileText, MoreHorizontal, Pencil, Cpu, SlidersHorizontal, FolderPlus, Folder as FolderIcon, CheckCircle2,
   } from "@lucide/svelte";
 
   // ── state
@@ -44,9 +44,16 @@
   let showFilters = $state(false);
   // first run → welcome/setup flow (also reachable from Ajustes)
   let showWelcome = $state((() => { try { return !localStorage.getItem("agentia-onboarded"); } catch { return false; } })());
-  let termRef = $state<{ reload: () => void; focus: () => void } | null>(null);
+  let termRef = $state<{ reload: () => void; focus: () => void; zoom: (step: number) => number } | null>(null);
   let installed = $state<string[]>(["claude"]); // agent CLIs found on this machine (for handoffs)
   let showHandoff = $state(false);
+  // Drag files (screenshots…) from the desktop onto the app → their paths are typed into the open terminal,
+  // like dropping them on a normal terminal: Claude Code turns image paths into [Image #1].
+  let dragging = $state(false);
+  function quotePath(p: string) {
+    if (/^[\w@%+=:,./\\-]+$/.test(p)) return p;
+    return navigator.userAgent.includes("Windows") ? `"${p}"` : `'${p.replace(/'/g, `'\\''`)}'`;
+  }
   // dev servers a task's terminals announced (http://localhost:5173 …) → one-click preview
   let servers = $state<Record<string, { url: string; term: string }[]>>({});
   const URL_RE = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):\d{2,5}[^\s"'<>)\]]*/g;
@@ -126,13 +133,48 @@
     } catch {}
   }
 
-  // The webview zooms with Ctrl + scroll (easy to trigger by accident on a touchpad): always start at
-  // 100 %, swallow Ctrl + wheel, and let Ctrl + 0 reset it.
-  const resetZoom = () => getCurrentWebview().setZoom(1).catch(() => {});
+  // Zoom like Orca: Ctrl + / Ctrl − / Ctrl + wheel. Over the terminal it changes the agent's text size;
+  // anywhere else, the whole app in fixed steps (WebKit's own free zoom could jump to 230 % from a
+  // touchpad pinch). Ctrl + 0 resets. Both are remembered.
+  const UI_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5];
+  let uiZoom = (() => { try { return Number(localStorage.getItem("agentia-ui-zoom")) || 1; } catch { return 1; } })();
+  const applyUiZoom = () => getCurrentWebview().setZoom(uiZoom).catch(() => {});
+  function zoomUi(dir: number) {
+    const i = UI_STEPS.findIndex((z) => z >= uiZoom - 0.001);
+    uiZoom = dir === 0 ? 1 : UI_STEPS[Math.min(UI_STEPS.length - 1, Math.max(0, (i < 0 ? 2 : i) + dir))];
+    try { localStorage.setItem("agentia-ui-zoom", String(uiZoom)); } catch {}
+    applyUiZoom();
+    flash(`Zoom de la app: ${Math.round(uiZoom * 100)} %`);
+  }
+  function zoomTerm(dir: number) {
+    const size = termRef?.zoom(dir === 0 ? 0 : dir * 1);
+    if (size) flash(`Letra de la terminal: ${Math.round((size / 13.5) * 100)} %`);
+  }
+  const inTerminal = (el: EventTarget | Element | null) => !!(el instanceof Element && el.closest(".termbox"));
+  let wheelAcc = 0;
+  function onWheel(e: WheelEvent) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    wheelAcc += e.deltaY; // a mouse notch is one step; a touchpad pinch sends many tiny deltas
+    if (Math.abs(wheelAcc) < 40) return;
+    const dir = wheelAcc < 0 ? 1 : -1;
+    wheelAcc = 0;
+    inTerminal(e.target) ? zoomTerm(dir) : zoomUi(dir);
+  }
+  function onZoomKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const dir = e.key === "+" || e.key === "=" ? 1 : e.key === "-" || e.key === "_" ? -1 : e.key === "0" ? 0 : null;
+    if (dir === null) return;
+    e.preventDefault();
+    e.stopPropagation(); // capture phase: don't let the terminal send it to the agent
+    if (inTerminal(document.activeElement)) zoomTerm(dir);
+    else zoomUi(dir);
+  }
   onMount(() => {
-    resetZoom();
-    const noZoom = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
-    window.addEventListener("wheel", noZoom, { passive: false });
+    applyUiZoom();
+    window.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    window.addEventListener("keydown", onZoomKey, { capture: true });
     refresh();
     api.envCheck().then((r) => (installed = r.agents.filter((a: any) => a.installed).map((a: any) => a.id))).catch(() => {});
     const un = listen<{ id: string; status: Status }>("pty-status", (e) => {
@@ -157,9 +199,17 @@
         notify(`${who} terminó`, `${t.project.name} · ${t.title}`);
       }
     });
+    const unDrop = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") { dragging = !!activeTerm; return; }
+      dragging = false;
+      if (p.type !== "drop" || !p.paths.length) return;
+      if (!activeTerm) { flash("Abre la terminal de una tarea para soltar archivos"); return; }
+      api.write(activeTerm, p.paths.map(quotePath).join(" ") + " ").then(() => termRef?.focus()).catch((err) => flash(String(err)));
+    });
     const unData = listen<{ id: string; data: string }>("pty-data", (e) => scanServers(e.payload.id, e.payload.data));
     const iv = setInterval(refresh, 15000);
-    return () => { un.then((f) => f()); unData.then((f) => f()); clearInterval(iv); window.removeEventListener("wheel", noZoom); };
+    return () => { un.then((f) => f()); unData.then((f) => f()); unDrop.then((f) => f()); clearInterval(iv); window.removeEventListener("wheel", onWheel, { capture: true }); window.removeEventListener("keydown", onZoomKey, { capture: true }); };
   });
 
   // Changes of the selected task (only this worktree, every 6 s)
@@ -260,7 +310,6 @@
     if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); showNew = true; }
     if (e.ctrlKey && e.key.toLowerCase() === "k") { e.preventDefault(); document.getElementById("q")?.focus(); }
     if (e.key === "Escape") { menu = false; showRun = false; showThemes = false; }
-    if (e.ctrlKey && (e.key === "0" || e.key === "+" || e.key === "=" || e.key === "-")) { e.preventDefault(); resetZoom(); }
   }
 </script>
 
@@ -478,6 +527,9 @@
             {/each}
           </div>
         {/if}
+        {#if dragging && tab !== "cambios" && tab !== "archivo"}
+          <div class="drop"><ImagePlus size={28} /><b>Suelta para adjuntar</b><small>Se pega la ruta en la terminal; Claude lo ve como imagen</small></div>
+        {/if}
         <Terminal bind:this={termRef} termId={activeTerm} open={tab === "agente" ? openAgent : openExtra} />
         {#if tab === "agente" && !running && current.status !== "waiting"}
           <div class="start">
@@ -550,6 +602,8 @@
   .searchbox:focus-within { box-shadow: 0 0 0 2px color-mix(in srgb, var(--working) 60%, transparent); }
   .srv2 { cursor: pointer; } .srv2:hover { background: var(--s3); color: var(--text); }
   .srv { color: var(--done); cursor: pointer; } .srv:hover { background: color-mix(in srgb, var(--done) 14%, transparent); }
+  .drop { position: absolute; inset: 8px; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border-radius: 10px; border: 2px dashed color-mix(in srgb, var(--working) 70%, transparent); background: color-mix(in srgb, var(--working) 12%, #000a); color: var(--text); pointer-events: none; }
+  .drop small { color: var(--text2); font-size: 12px; }
   .limit { position: absolute; z-index: 3; left: 12px; right: 12px; top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--danger) 14%, var(--s1)); border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); color: var(--danger); box-shadow: 0 10px 30px #0008; }
   .limit div { flex: 1; min-width: 200px; color: var(--text); } .limit small { display: block; color: var(--text2); font-size: 11.5px; margin-top: 1px; }
   .limit :global(.btn:disabled) { opacity: .4; }
