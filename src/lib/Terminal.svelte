@@ -98,6 +98,10 @@
   export function reload() { if (current && open) attach(current, open); }
 
   export function focus() { term?.focus(); }
+
+  /** Paste text the way a terminal does (bracketed paste when the program asked for it), so Claude Code
+   *  recognises dropped image paths and attaches them as [Image #N] instead of plain typed text. */
+  export function paste(text: string) { term?.paste(text); term?.focus(); }
 </script>
 
 <div class="wrap"><div class="term" bind:this={el}></div></div>

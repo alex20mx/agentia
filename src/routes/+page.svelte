@@ -44,7 +44,7 @@
   let showFilters = $state(false);
   // first run → welcome/setup flow (also reachable from Ajustes)
   let showWelcome = $state((() => { try { return !localStorage.getItem("agentia-onboarded"); } catch { return false; } })());
-  let termRef = $state<{ reload: () => void; focus: () => void; zoom: (step: number) => number } | null>(null);
+  let termRef = $state<{ reload: () => void; focus: () => void; zoom: (step: number) => number; paste: (t: string) => void } | null>(null);
   let installed = $state<string[]>(["claude"]); // agent CLIs found on this machine (for handoffs)
   let showHandoff = $state(false);
   // Drag files (screenshots…) from the desktop onto the app → their paths are typed into the open terminal,
@@ -205,7 +205,7 @@
       dragging = false;
       if (p.type !== "drop" || !p.paths.length) return;
       if (!activeTerm) { flash("Abre la terminal de una tarea para soltar archivos"); return; }
-      api.write(activeTerm, p.paths.map(quotePath).join(" ") + " ").then(() => termRef?.focus()).catch((err) => flash(String(err)));
+      termRef?.paste(p.paths.map(quotePath).join(" ") + " ");
     });
     const unData = listen<{ id: string; data: string }>("pty-data", (e) => scanServers(e.payload.id, e.payload.data));
     const iv = setInterval(refresh, 15000);
