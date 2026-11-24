@@ -26,9 +26,11 @@
   --r3: 10px;
   --r4: 14px;
   --r5: 18px;
-  --font: "SF Pro Text", -apple-system, "Inter", system-ui, sans-serif;
-  --display: "SF Pro Display", -apple-system, "Inter Display", "Inter", system-ui, sans-serif;
-  --mono: "GeistMono Nerd Font", "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+  /* IBM Plex, bundled (same on every OS): engineered letterforms with character, instead of the
+     Inter/Geist pair every generated UI ships with */
+  --font: "IBM Plex Sans", system-ui, sans-serif;
+  --display: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
 /* Themes (data-theme on <html>). "grafito" = Apple dark mode: elevated grays, not pure black. */

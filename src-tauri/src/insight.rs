@@ -44,6 +44,20 @@ fn short(s: &str, n: usize) -> String {
     if s.chars().count() > n { format!("{}…", s.chars().take(n).collect::<String>()) } else { s }
 }
 
+/// What a shell command actually does: drop a leading `cd "<task folder>" &&` (agents prefix almost every
+/// command with it) and show home as ~, so the activity log shows `npm run build`, not the folder path.
+fn tidy_cmd(cmd: &str) -> String {
+    let mut c = cmd.trim();
+    while let Some(rest) = c.strip_prefix("cd ") {
+        match rest.find("&&").map(|i| (i, 2)).or_else(|| rest.find(';').map(|i| (i, 1))) {
+            Some((i, n)) => c = rest[i + n..].trim_start(),
+            None => break, // just a cd: keep it
+        }
+    }
+    let home = dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_default();
+    if home.len() > 1 { c.replace(&home, "~") } else { c.to_string() }
+}
+
 fn file_name(p: &str) -> String {
     Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_string())
 }
@@ -92,7 +106,7 @@ pub fn read(cwd: &Path) -> Insight {
                 "Read" => ("read", format!("Leyó {}", file_name(inp["file_path"].as_str().unwrap_or("un archivo")))),
                 "Edit" | "MultiEdit" => ("edit", format!("Editó {}", file_name(inp["file_path"].as_str().unwrap_or("un archivo")))),
                 "Write" => ("edit", format!("Creó {}", file_name(inp["file_path"].as_str().unwrap_or("un archivo")))),
-                "Bash" => ("run", format!("Ejecutó {}", short(inp["command"].as_str().unwrap_or("un comando"), 60))),
+                "Bash" => ("run", format!("Ejecutó {}", short(&tidy_cmd(inp["command"].as_str().unwrap_or("un comando")), 140))),
                 "Grep" | "Glob" => ("search", format!("Buscó {}", short(inp["pattern"].as_str().unwrap_or(""), 40))),
                 "WebFetch" | "WebSearch" => ("web", "Buscó en internet".to_string()),
                 "Task" | "Agent" => ("agent", format!("Lanzó un subagente: {}", short(inp["description"].as_str().unwrap_or(""), 40))),

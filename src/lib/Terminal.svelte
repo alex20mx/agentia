@@ -5,7 +5,7 @@
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import "@xterm/xterm/css/xterm.css";
-  import "@fontsource-variable/geist-mono/wght.css"; // bundled Geist Mono (like the user's kitty): same font on every OS
+  // IBM Plex Mono is bundled via the page (src/routes/+page.svelte): same font on every OS
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { api } from "./api";
 
@@ -26,7 +26,7 @@
   let themeObs: MutationObserver;
 
   // Nerd Font after it: prompt icons (fish/starship glyphs) fall back to it when installed
-  const FONT = '"Geist Mono Variable", "GeistMono Nerd Font", "Symbols Nerd Font Mono", "SF Mono", Menlo, Consolas, monospace';
+  const FONT = '"IBM Plex Mono", "GeistMono Nerd Font", "Symbols Nerd Font Mono", Menlo, Consolas, monospace';
   export const MIN_SIZE = 9, MAX_SIZE = 24;
   let size = (() => { try { return Number(localStorage.getItem("agentia-term-size")) || 14; } catch { return 14; } })();
 
@@ -40,12 +40,12 @@
 
   onMount(async () => {
     // xterm measures the cell size when it opens: make sure the font is there first
-    try { await document.fonts.load(`400 ${size}px "Geist Mono Variable"`); } catch {}
+    try { await Promise.all([document.fonts.load(`400 ${size}px "IBM Plex Mono"`), document.fonts.load(`600 ${size}px "IBM Plex Mono"`)]); } catch {}
     term = new Terminal({
       fontFamily: FONT,
       fontSize: size,
       fontWeight: 400,
-      fontWeightBold: 700,
+      fontWeightBold: 600,
       letterSpacing: 0,
       lineHeight: 1.2,
       cursorBlink: false, // no constant redraw

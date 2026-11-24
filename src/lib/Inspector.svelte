@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Right column: the agent's own todo list (Progreso), what it did recently (Actividad), changes summary.
+  // Right column, read like a log rather than a stack of cards: the agent's plan (Progreso, a real
+  // sequence, so it's numbered), what it did (Actividad: time · verb · target, repeats folded) and the
+  // diff summary (Cambios: status letter, file, +/− in columns, like `git status --stat`).
   import { api, type Insight, type Changes } from "./api";
-  import { CheckCircle2, Circle, Loader, FileText, Pencil, Terminal, Search, Globe, Bot, Dot, Sparkles, FolderTree, GitCompare } from "@lucide/svelte";
+  import { Check } from "@lucide/svelte";
   import FileTree from "./FileTree.svelte";
 
   let { path, changes, active, onOpenFile, onOpenChange }: {
@@ -24,118 +26,173 @@
 
   const done = $derived(insight?.todos.filter((t) => t.status === "completed").length ?? 0);
   const total = $derived(insight?.todos.length ?? 0);
-  const icons: Record<string, any> = { read: FileText, edit: Pencil, run: Terminal, search: Search, web: Globe, agent: Bot };
-  function when(ts: string) {
+
+  // "Ejecutó npm run build" → verb + target; consecutive identical entries fold into one with ×N
+  const VERBS: Record<string, string> = { run: "run", edit: "edit", read: "read", search: "search", web: "web", agent: "agent" };
+  const log = $derived.by(() => {
+    const out: { kind: string; verb: string; target: string; ts: string; n: number }[] = [];
+    for (const a of insight?.activity ?? []) {
+      const sp = a.text.indexOf(" ");
+      const verb = sp > 0 ? a.text.slice(0, sp) : a.text;
+      const target = sp > 0 ? a.text.slice(sp + 1) : "";
+      const last = out[out.length - 1];
+      if (last && last.verb === verb && last.target === target) { last.n++; continue; }
+      out.push({ kind: VERBS[a.kind] ?? "other", verb, target, ts: a.ts, n: 1 });
+    }
+    return out.slice(0, 12);
+  });
+  function ago(ts: string) {
     const t = Date.parse(ts);
     if (!t) return "";
     const s = Math.round((Date.now() - t) / 1000);
-    return s < 60 ? "ahora" : s < 3600 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
+    return s < 60 ? "ahora" : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
   }
+  const n = (v: number) => v.toLocaleString("es-MX");
+  const dir = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+  const base = (p: string) => p.split("/").pop() ?? p;
 </script>
 
-<aside class="insp">
-  <div class="tabs card">
-    <button class:on={tab === "agente"} onclick={() => (tab = "agente")} title="Progreso y actividad"><Sparkles size={14} />Agente</button>
-    <button class:on={tab === "archivos"} onclick={() => (tab = "archivos")} title="Archivos de la tarea"><FolderTree size={14} />Archivos</button>
-    <button class:on={tab === "cambios"} onclick={() => (tab = "cambios")} title="Archivos modificados"><GitCompare size={14} />Cambios
-      {#if changes?.files.length}<i>{changes.files.length}</i>{/if}</button>
-  </div>
+<aside class="insp card">
+  <nav class="tabs">
+    <button class:on={tab === "agente"} onclick={() => (tab = "agente")}>Agente</button>
+    <button class:on={tab === "archivos"} onclick={() => (tab = "archivos")}>Archivos</button>
+    <button class:on={tab === "cambios"} onclick={() => (tab = "cambios")}>Cambios{#if changes?.files.length}<i>{changes.files.length}</i>{/if}</button>
+  </nav>
 
   {#if tab === "archivos"}
-    <section class="card grow">
-      {#if path}<FileTree {path} changed={changedSet} onOpen={onOpenFile} />{:else}<p class="dim3 small">Selecciona una tarea</p>{/if}
-    </section>
+    <div class="pane">
+      {#if path}<FileTree {path} changed={changedSet} onOpen={onOpenFile} />{:else}<p class="empty">Selecciona una tarea</p>{/if}
+    </div>
   {:else if tab === "cambios"}
-    <section class="card grow scroll">
-      <div class="ih"><span class="label">{changes?.files.length ?? 0} archivos</span>{#if changes}<span><span class="add">+{changes.added}</span> <span class="del">−{changes.removed}</span></span>{/if}</div>
-      {#each changes?.files ?? [] as f (f.path)}
-        <button class="frow click" onclick={() => onOpenChange(f.path)} title={f.path}>
-          <span class="ms" data-s={f.status}>{f.status}</span>
-          <span class="fp2"><span class="mono">{f.path.split("/").pop()}</span><small class="dim3">{f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/")) : ""}</small></span>
-          {#if f.binary}<span class="dim3 tiny">binario</span>{:else}<span class="tiny"><span class="add">+{f.added}</span> <span class="del">−{f.removed}</span></span>{/if}
-        </button>
-      {/each}
-      {#if !changes?.files.length}<p class="dim3 small">Sin cambios todavía</p>{/if}
-    </section>
+    <div class="pane">
+      {@render diffHead()}
+      {#each changes?.files ?? [] as f (f.path)}{@render fileRow(f, true)}{/each}
+      {#if !changes?.files.length}<p class="empty">Sin cambios todavía</p>{/if}
+    </div>
   {:else}
-  <section class="card">
-    <div class="ih"><span class="label">Progreso</span>{#if total}<span class="dim3 small">{done} / {total}</span>{/if}</div>
-    {#if total}
-      <div class="seg">{#each insight!.todos as t}<i class:ok={t.status === "completed"} class:now={t.status === "in_progress"}></i>{/each}</div>
-      {#each insight!.todos as t}
-        <div class="todo" class:now={t.status === "in_progress"} class:ok={t.status === "completed"}>
-          {#if t.status === "completed"}<CheckCircle2 size={14} />{:else if t.status === "in_progress"}<Loader size={14} />{:else}<Circle size={14} />{/if}
-          <span>{t.content}</span>
-        </div>
-      {/each}
-    {:else}
-      <p class="dim3 small">{path ? "Cuando el agente arme su lista de pasos, aparece aquí." : "Selecciona una tarea"}</p>
-    {/if}
-  </section>
+    <div class="pane">
+      <section>
+        <header><span class="cap">Progreso</span>{#if total}<span class="num">{done}<em>/{total}</em></span>{/if}</header>
+        {#if total}
+          <ol class="plan">
+            {#each insight!.todos as t, i}
+              <li class:ok={t.status === "completed"} class:now={t.status === "in_progress"}>
+                <span class="step">{#if t.status === "completed"}<Check size={11} strokeWidth={3} />{:else}{i + 1}{/if}</span>
+                <span class="what">{t.content}</span>
+              </li>
+            {/each}
+          </ol>
+        {:else}
+          <p class="empty">{path ? "Cuando el agente arme su lista de pasos, aparece aquí." : "Selecciona una tarea"}</p>
+        {/if}
+      </section>
 
-  <section class="card">
-    <div class="ih"><span class="label">Actividad</span>{#if active}<span class="live">● en vivo</span>{/if}</div>
-    {#if insight?.activity.length}
-      <div class="tl">
-        {#each insight.activity.slice(0, 9) as a, i (i)}
-          {@const Icon = icons[a.kind] ?? Dot}
-          <div class="ev"><span class="ei" data-k={a.kind}><Icon size={12} /></span>
-            <div><span class="et">{a.text}</span><small class="dim3">{when(a.ts)}</small></div></div>
-        {/each}
-      </div>
-    {:else}
-      <p class="dim3 small">Sin actividad registrada todavía.</p>
-    {/if}
-  </section>
+      <section>
+        <header><span class="cap">Actividad</span>{#if active}<span class="live">en vivo</span>{/if}</header>
+        {#if log.length}
+          <ul class="log">
+            {#each log as e, i (i)}
+              <li data-k={e.kind} title={`${e.verb} ${e.target}`}>
+                <time>{ago(e.ts)}</time>
+                <b>{e.verb}</b>
+                <span class="tgt">{e.target}</span>
+                {#if e.n > 1}<span class="rep">×{e.n}</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="empty">Sin actividad registrada todavía.</p>
+        {/if}
+      </section>
 
-  <section class="card">
-    <div class="ih"><span class="label">Cambios</span>{#if changes}<span><span class="add">+{changes.added}</span> <span class="del">−{changes.removed}</span></span>{/if}</div>
-    {#each (changes?.files ?? []).slice(0, 6) as f (f.path)}
-      <button class="frow click" onclick={() => onOpenChange(f.path)}><span class="mono fp">{f.path.split("/").pop()}</span>
-        {#if f.binary}<span class="bar bin"></span>{:else}<span class="bar"><b style="width:{(f.added / Math.max(1, f.added + f.removed)) * 100}%"></b></span>{/if}</button>
-    {/each}
-    {#if (changes?.files.length ?? 0) > 6}<p class="dim3 small">y {changes!.files.length - 6} más…</p>{/if}
-    {#if !changes?.files.length}<p class="dim3 small">Sin cambios todavía</p>{/if}
-  </section>
+      <section>
+        {@render diffHead()}
+        {#each (changes?.files ?? []).slice(0, 8) as f (f.path)}{@render fileRow(f, false)}{/each}
+        {#if (changes?.files.length ?? 0) > 8}
+          <button class="more" onclick={() => (tab = "cambios")}>{changes!.files.length - 8} archivos más</button>
+        {/if}
+        {#if !changes?.files.length}<p class="empty">Sin cambios todavía</p>{/if}
+      </section>
+    </div>
   {/if}
 </aside>
 
+{#snippet diffHead()}
+  <header class="dh">
+    <span class="cap">Cambios</span>
+    {#if changes?.files.length}
+      <span class="stat"><span class="add">+{n(changes.added)}</span><span class="del">−{n(changes.removed)}</span><em>{changes.files.length} arch.</em></span>
+    {/if}
+  </header>
+{/snippet}
+
+{#snippet fileRow(f: { path: string; status: string; added: number; removed: number; binary: boolean }, full: boolean)}
+  <button class="file" onclick={() => onOpenChange(f.path)} title={f.path}>
+    <span class="st" data-s={f.status}>{f.status === "?" ? "A" : f.status}</span>
+    <span class="fn"><span>{base(f.path)}</span>{#if full && dir(f.path)}<small>{dir(f.path)}</small>{/if}</span>
+    {#if f.binary}<span class="ct dim">bin</span>
+    {:else}<span class="ct"><span class:zero={!f.added} class="add">+{n(f.added)}</span>{#if f.removed}<span class="del">−{n(f.removed)}</span>{/if}</span>{/if}
+  </button>
+{/snippet}
+
 <style>
-  .insp { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
-  section { padding: 13px 14px; }
-  .ih { display: flex; justify-content: space-between; align-items: center; margin-bottom: 9px; }
-  .small { font-size: 11.5px; }
-  .seg { display: flex; gap: 3px; margin-bottom: 10px; }
-  .seg i { flex: 1; height: 5px; border-radius: 3px; background: var(--s3); }
-  .seg i.ok { background: var(--done); } .seg i.now { background: var(--working); }
-  .todo { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; padding: 3px 0; color: var(--text3); line-height: 1.35; }
-  .todo :global(svg) { flex: none; margin-top: 1px; }
-  .todo.ok { color: var(--text2); } .todo.ok :global(svg) { color: var(--done); }
-  .todo.now { color: var(--text); font-weight: 700; } .todo.now :global(svg) { color: var(--working); }
-  .live { font-size: 10.5px; font-weight: 800; color: var(--done); }
-  .tl { display: flex; flex-direction: column; gap: 7px; }
-  .ev { display: flex; gap: 9px; align-items: flex-start; }
-  .ei { width: 22px; height: 22px; border-radius: 7px; background: var(--s3); display: flex; align-items: center; justify-content: center; flex: none; color: var(--text2); }
-  .ei[data-k="edit"] { color: var(--done); } .ei[data-k="run"] { color: var(--waiting); } .ei[data-k="read"] { color: #64a8ff; }
-  .et { display: block; font-size: 12px; line-height: 1.3; word-break: break-word; }
-  .ev small { font-size: 10.5px; }
-  .frow { width: 100%; display: flex; align-items: center; gap: 8px; padding: 3px 0; text-align: left; }
-  .frow.click { border-radius: 7px; padding: 4px 6px; margin: 0 -6px; width: calc(100% + 12px); }
-  .frow.click:hover { background: var(--s2); }
-  .bar.bin { background: var(--s3); }
-  .tabs { display: flex; padding: 4px; gap: 2px; }
-  .tabs button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 4px; border-radius: 9px; font-size: 12px; font-weight: 600; color: var(--text2); }
-  .tabs button.on { background: var(--s3); color: var(--text); }
-  .tabs i { font-style: normal; font-size: 10px; background: var(--s3); border-radius: 5px; padding: 0 5px; }
-  .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .scroll { overflow-y: auto; }
-  .fp2 { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 11.5px; }
-  .fp2 span, .fp2 small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fp2 small { font-size: 10.5px; }
-  .tiny { font-size: 11px; white-space: nowrap; }
-  .ms { width: 18px; height: 18px; border-radius: 5px; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center; background: #ff9f0a26; color: #ff9f0a; flex: none; }
-  .ms[data-s="A"] { background: #30d15826; color: var(--done); } .ms[data-s="D"] { background: #ff453a26; color: var(--danger); }
-  .fp { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
-  .bar { width: 40px; height: 6px; border-radius: 3px; background: var(--danger); overflow: hidden; flex: none; }
-  .bar b { display: block; height: 100%; background: var(--done); }
+  /* one surface, sections separated by hairlines — not a stack of rounded boxes */
+  .insp { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .tabs { display: flex; gap: 18px; padding: 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+  .tabs button { position: relative; padding: 12px 0 10px; font-size: 12.5px; font-weight: 500; color: var(--text3); display: flex; align-items: center; gap: 6px; }
+  .tabs button:hover { color: var(--text2); }
+  .tabs button.on { color: var(--text); font-weight: 600; }
+  .tabs button.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--text); border-radius: 2px; }
+  .tabs i { font-style: normal; font-family: var(--mono); font-size: 10.5px; color: var(--text3); font-weight: 500; }
+  .pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+  section { padding: 14px 16px 14px; border-bottom: 1px solid var(--line); }
+  section:last-child { border-bottom: 0; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .pane > header { padding: 14px 16px 0; }
+  .cap { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text3); }
+  .num { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); }
+  .num em { font-style: normal; color: var(--text3); font-weight: 400; }
+  .live { font-size: 10.5px; font-weight: 600; color: var(--done); display: inline-flex; align-items: center; gap: 5px; }
+  .live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .empty { font-size: 12px; color: var(--text3); line-height: 1.45; }
+  .pane > .empty { padding: 14px 16px; }
+
+  /* Progreso: a numbered sequence */
+  .plan { list-style: none; display: flex; flex-direction: column; gap: 2px; }
+  .plan li { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; padding: 4px 0; font-size: 12.5px; line-height: 1.4; color: var(--text2); }
+  .step { font-family: var(--mono); font-size: 11px; color: var(--text3); text-align: right; padding-top: 1px; display: flex; justify-content: flex-end; }
+  .plan li.ok .what { color: var(--text3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text3) 60%, transparent); }
+  .plan li.ok .step { color: var(--done); padding-top: 3px; }
+  .plan li.now { color: var(--text); font-weight: 600; }
+  .plan li.now .step { color: var(--working); font-weight: 600; }
+
+  /* Actividad: time · verb · target */
+  .log { list-style: none; display: flex; flex-direction: column; }
+  .log li { display: grid; grid-template-columns: 34px auto 1fr auto; gap: 8px; align-items: baseline; padding: 4px 0; font-size: 12.5px; min-width: 0; }
+  .log time { font-family: var(--mono); font-size: 10.5px; color: var(--text3); text-align: right; }
+  .log b { font-weight: 600; color: var(--text2); }
+  .log li[data-k="run"] b { color: var(--waiting); }
+  .log li[data-k="edit"] b { color: var(--done); }
+  .log li[data-k="read"] b { color: #7fb2ff; }
+  .tgt { font-family: var(--mono); font-size: 11.5px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .rep { font-family: var(--mono); font-size: 10.5px; color: var(--text3); }
+
+  /* Cambios: like git status --stat */
+  .dh { margin-bottom: 8px; }
+  .stat { display: flex; align-items: baseline; gap: 8px; font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .stat em { font-style: normal; font-family: var(--font); font-weight: 400; font-size: 11px; color: var(--text3); }
+  .file { width: 100%; display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: baseline; padding: 4px 0; text-align: left; font-size: 12px; }
+  .pane > .file { padding: 4px 16px; }
+  .file:hover .fn span { color: var(--text); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+  .st { font-family: var(--mono); font-size: 11px; font-weight: 600; color: #ffb340; }
+  .st[data-s="A"], .st[data-s="?"] { color: var(--done); } .st[data-s="D"] { color: var(--danger); } .st[data-s="R"] { color: #7fb2ff; }
+  .fn { min-width: 0; display: flex; flex-direction: column; }
+  .fn span { font-family: var(--mono); font-size: 11.5px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fn small { font-size: 10.5px; color: var(--text3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ct { font-family: var(--mono); font-size: 11px; display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
+  .ct.dim { color: var(--text3); }
+  .zero { opacity: .4; }
+  .more { margin-top: 6px; font-size: 11.5px; color: var(--text3); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; }
+  .more:hover { color: var(--text2); }
 </style>
