@@ -54,30 +54,54 @@ fn tidy_cmd(cmd: &str) -> String {
             None => break, // just a cd: keep it
         }
     }
+    // a script piped in (python3 - <<'EOF' …): its first line says what it is
+    let first = c.lines().next().unwrap_or(c);
+    let c = if first.len() < c.len() { format!("{first} …") } else { c.to_string() };
     let home = dirs::home_dir().map(|h| h.to_string_lossy().to_string()).unwrap_or_default();
-    if home.len() > 1 { c.replace(&home, "~") } else { c.to_string() }
+    if home.len() > 1 { c.replace(&home, "~") } else { c }
 }
 
 fn file_name(p: &str) -> String {
     Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_string())
 }
 
+/// The last lines of a session log that mention one of `kinds`, oldest first. Reads backwards in growing
+/// windows (512 KB → 32 MB) until it has `want` of them: newer Claude Code versions write huge lines
+/// (pasted images, request dumps) that can fill a fixed tail with nothing useful. Lines over 1 MB are skipped,
+/// and the bytes are decoded lossily so a window starting mid-character doesn't drop everything.
+fn recent_lines(file: &Path, kinds: &[&str], want: usize) -> Vec<String> {
+    let Ok(mut f) = std::fs::File::open(file) else { return vec![] };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut window: u64 = 512 * 1024;
+    loop {
+        let start = len.saturating_sub(window);
+        let _ = f.seek(SeekFrom::Start(start));
+        let mut bytes = Vec::new();
+        let _ = f.read_to_end(&mut bytes);
+        let text = String::from_utf8_lossy(&bytes);
+        let mut lines: Vec<&str> = text.lines().collect();
+        if start > 0 && !lines.is_empty() {
+            lines.remove(0); // cut in half
+        }
+        let hits: Vec<String> = lines
+            .into_iter()
+            .filter(|l| l.len() < 1_048_576 && kinds.iter().any(|k| l.contains(&format!("\"type\":{k}"))))
+            .map(String::from)
+            .collect();
+        if hits.len() >= want || start == 0 || window >= 32 * 1024 * 1024 {
+            let skip = hits.len().saturating_sub(want.max(200));
+            return hits.into_iter().skip(skip).collect();
+        }
+        window *= 4;
+    }
+}
+
 pub fn read(cwd: &Path) -> Insight {
     let mut out = Insight::default();
     let Some(file) = newest_jsonl(&claude_dir(cwd)) else { return out };
     out.session = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    // Only the last ~600 KB: enough for the latest todos and recent activity
-    let Ok(mut f) = std::fs::File::open(&file) else { return out };
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let start = len.saturating_sub(600 * 1024);
-    let _ = f.seek(SeekFrom::Start(start));
-    let mut buf = String::new();
-    let _ = f.read_to_string(&mut buf);
-    let mut lines: Vec<&str> = buf.lines().collect();
-    if start > 0 && !lines.is_empty() {
-        lines.remove(0); // probably cut in half
-    }
-    for line in lines {
+    for line in recent_lines(&file, &["\"assistant\""], 40) {
+        let line = line.as_str();
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
         if v["type"] != "assistant" {
             continue;
@@ -133,13 +157,9 @@ pub struct SessionLine {
 pub fn session_line(cwd: &Path) -> Option<SessionLine> {
     let file = newest_jsonl(&claude_dir(cwd))?;
     let at = file.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-    let mut f = std::fs::File::open(&file).ok()?;
-    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
-    let _ = f.seek(SeekFrom::Start(len.saturating_sub(64 * 1024)));
-    let mut buf = String::new();
-    let _ = f.read_to_string(&mut buf);
     let mut text = String::new();
-    for line in buf.lines() {
+    for line in recent_lines(&file, &["\"assistant\"", "\"summary\""], 6) {
+        let line = line.as_str();
         let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else { continue };
         if v["type"] == "summary" {
             if let Some(s) = v["summary"].as_str() {
@@ -286,6 +306,9 @@ mod tests {
     fn brief_of_a_real_session() {
         let home = dirs::home_dir().unwrap();
         let b = super::brief(&home.join("orca/workspaces/LADY-BUG/whatsapp"));
+        let i = super::read(&home.join("orca/workspaces/GOGA&CO/mi-rama-alex"));
+        println!("ACTIVITY {} TODOS {} first: {:?}", i.activity.len(), i.todos.len(), i.activity.first().map(|a| a.text.clone()));
+        println!("SESSION {:?}", super::session_line(&home.join("orca/workspaces/GOGA&CO/mi-rama-alex")).map(|s| s.text));
         println!("FIRST: {}\nRECENT: {:?}\nLAST: {}\nTODOS: {}", super::clip(&b.first_ask, 200), b.recent_asks.iter().map(|a| super::clip(a, 80)).collect::<Vec<_>>(), super::clip(&b.last_words, 200), b.todos.len());
     }
 }
