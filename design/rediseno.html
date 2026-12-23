@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Agentia · rediseño (boceto)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0e0e10;color:#8e8e96;font-family:"IBM Plex Sans",system-ui,sans-serif;padding:48px;display:flex;flex-direction:column;gap:24px;align-items:flex-start}
+a{color:#b4b4bc}a:hover{color:#f5f5f7}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.sample{text-decoration:underline dotted #8e8e96;text-underline-offset:3px;cursor:help}
+button{font-family:inherit;cursor:pointer}
+.label{font-family:"IBM Plex Mono",monospace;font-size:12px;margin-top:40px}
+.frame{border-radius:10px;overflow:hidden;box-shadow:0 30px 80px #0008;border:1px solid #2c2c2e}
+</style>
+</head>
+<body>
+<div class="label">1 · tarea con el agente dormido — muestra dónde se quedó la conversación</div>
+<div class="frame">
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1c1c1e; color: #f5f5f7; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; overflow: hidden">
+
+  <!-- titlebar -->
+  <div style="height: 40px; flex: none; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid #38383c; gap: 12px">
+    <span class="mono" style="font-size: 12px; font-weight: 500; color: #b4b4bc; width: 232px">agentia</span>
+    <span class="mono" style="font-size: 11px; color: #8e8e96">GOGA&amp;CO / mi-rama-alex</span>
+    <span style="flex: 1"></span>
+    <span class="mono" style="font-size: 11px; color: #8e8e96">Ctrl K buscar</span>
+  </div>
+
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 264px 1px 856px 1px 318px">
+
+    <!-- ── SIDEBAR -->
+    <nav aria-label="Proyectos" style="display: flex; flex-direction: column; min-height: 0">
+      <div style="padding: 16px 16px 8px; display: flex; align-items: center; justify-content: space-between">
+        <span class="mono" style="font-size: 11px; color: #8e8e96">activos</span>
+        <button aria-label="Nueva tarea (Ctrl N)" style="height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid #48484e; background: transparent; color: #b4b4bc; font-size: 12px; font-weight: 500; display: flex; align-items: center; gap: 6px">+ tarea <span class="mono" style="font-size: 10px; color: #8e8e96">Ctrl N</span></button>
+      </div>
+
+      <div style="padding: 0 8px; display: flex; flex-direction: column; gap: 2px">
+        <div style="height: 28px; display: flex; align-items: center; padding: 0 8px; justify-content: space-between">
+          <span style="font-weight: 500; color: #b4b4bc">GOGA&amp;CO</span><span class="mono" style="font-size: 11px; color: #8e8e96">2</span>
+        </div>
+        <!-- master -->
+        <a href="#" style="height: 32px; display: grid; grid-template-columns: 12px 1fr 48px 16px; gap: 8px; align-items: center; padding: 0 8px 0 20px; text-decoration: none; border-radius: 6px">
+          <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="2.5" fill="none" stroke="#8e8e96" stroke-width="1.5"/></svg>
+          <span style="color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">master <span class="mono" style="font-size: 11px; color: #8e8e96">principal</span></span>
+          <svg width="48" height="10" aria-hidden="true"><rect x="0" y="9" width="48" height="1" fill="#38383c"/></svg>
+          <span></span>
+        </a>
+        <!-- mi-rama-alex (selected, asleep) -->
+        <a href="#" aria-current="page" style="height: 32px; display: grid; grid-template-columns: 12px 1fr 48px 16px; gap: 8px; align-items: center; padding: 0 8px 0 20px; text-decoration: none; border-radius: 6px; background: #2c2c2e">
+          <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+          <span style="color: #f5f5f7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">mi-rama-alex</span>
+          <svg width="48" height="10" role="img" aria-label="Actividad de las últimas 2 horas (dato de ejemplo)"><title>dato de ejemplo</title>
+            <rect x="0" y="8" width="1" height="2" fill="#48484e"/><rect x="2" y="9" width="1" height="1" fill="#48484e"/><rect x="4" y="9" width="1" height="1" fill="#48484e"/><rect x="6" y="6" width="1" height="4" fill="#48484e"/><rect x="8" y="3" width="1" height="7" fill="#48484e"/><rect x="10" y="0" width="1" height="10" fill="#48484e"/><rect x="12" y="6" width="1" height="4" fill="#48484e"/><rect x="14" y="8" width="1" height="2" fill="#48484e"/><rect x="16" y="9" width="1" height="1" fill="#48484e"/><rect x="18" y="9" width="1" height="1" fill="#48484e"/><rect x="20" y="3" width="1" height="7" fill="#48484e"/><rect x="22" y="0" width="1" height="10" fill="#48484e"/><rect x="24" y="3" width="1" height="7" fill="#48484e"/><rect x="26" y="8" width="1" height="2" fill="#48484e"/><rect x="28" y="9" width="1" height="1" fill="#48484e"/><rect x="30" y="9" width="1" height="1" fill="#48484e"/><rect x="32" y="6" width="1" height="4" fill="#48484e"/><rect x="34" y="3" width="1" height="7" fill="#48484e"/><rect x="36" y="6" width="1" height="4" fill="#48484e"/><rect x="38" y="9" width="1" height="1" fill="#48484e"/><rect x="40" y="9" width="1" height="1" fill="#48484e"/><rect x="42" y="9" width="1" height="1" fill="#48484e"/><rect x="44" y="9" width="1" height="1" fill="#48484e"/><rect x="46" y="9" width="1" height="1" fill="#8e8e96"/>
+          </svg>
+          <span class="mono" style="font-size: 11px; font-weight: 500; color: #d97757">cc</span>
+        </a>
+      </div>
+
+      <div style="padding: 24px 16px 8px"><span class="mono" style="font-size: 11px; color: #8e8e96">otros proyectos</span></div>
+      <div style="padding: 0 8px; display: flex; flex-direction: column">
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">CRM_Codefy<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">CANEFARMA<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">LADY-BUG<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">Streakify<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">CARNIVAL<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">NEVERSECONDMX<span class="mono" style="font-size: 11px">1</span></a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">practica-dawn</a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">AppsShopify</a>
+        <a href="#" style="height: 24px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">albertanochiwis</a>
+      </div>
+
+      <span style="flex: 1"></span>
+      <div style="border-top: 1px solid #38383c; padding: 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 500">Claude <span class="mono">10 %</span></span><span class="mono" style="font-size: 11px; color: #8e8e96">5 h</span></div>
+        <div style="height: 2px; background: #38383c; border-radius: 1px"><div style="width: 10%; height: 2px; background: #d97757; border-radius: 1px"></div></div>
+        <span class="mono" style="font-size: 11px; color: #8e8e96">se renueva en 1 h 12 min</span>
+      </div>
+    </nav>
+
+    <div style="background: #38383c"></div>
+
+    <!-- ── CENTER -->
+    <main style="display: flex; flex-direction: column; min-height: 0">
+      <header style="height: 64px; flex: none; box-sizing: border-box; padding: 12px 16px; border-bottom: 1px solid #38383c; display: flex; align-items: center; gap: 16px">
+        <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+          <div style="display: flex; align-items: center; gap: 8px">
+            <h1 style="margin: 0; font-size: 15px; font-weight: 600">mi-rama-alex</h1>
+            <span class="mono" style="font-size: 11px; font-weight: 500; color: #d97757; border: 1px solid rgba(217,119,87,.4); border-radius: 4px; padding: 0 4px; line-height: 15px">cc</span>
+            <span class="mono" style="font-size: 11px; color: #8e8e96">dormido 3m</span>
+          </div>
+          <span class="mono" style="font-size: 11px; color: #8e8e96; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">rama mi-rama-alex · ~/orca/workspaces/GOGA&amp;CO/mi-rama-alex · HANDOFF.md</span>
+        </div>
+        <a href="#" style="font-size: 12px; font-weight: 500; color: #8e8e96">Editor</a>
+        <button style="height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid #48484e; background: transparent; color: #b4b4bc; font-size: 12px; font-weight: 500">Ver PR <span class="mono">#49</span></button>
+        <button style="height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: #f5f5f7; color: #1c1c1e; font-size: 12px; font-weight: 600">Despertar y continuar</button>
+      </header>
+
+      <nav aria-label="Vistas" style="height: 36px; flex: none; display: flex; gap: 24px; padding: 0 16px; border-bottom: 1px solid #38383c">
+        <a href="#" aria-current="page" style="display: flex; align-items: center; font-size: 12.5px; font-weight: 600; color: #f5f5f7; text-decoration: none; border-bottom: 2px solid #f5f5f7; margin-bottom: -1px">Conversación</a>
+        <a href="#" style="display: flex; align-items: center; font-size: 12.5px; color: #8e8e96; text-decoration: none">Terminal</a>
+        <a href="#" style="display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #8e8e96; text-decoration: none">Cambios <span class="mono" style="font-size: 11px">0</span></a>
+      </nav>
+
+      <!-- paused transcript, anchored to the bottom -->
+      <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 40px 24px">
+        <div style="max-width: 600px; display: flex; flex-direction: column; gap: 24px">
+          <div style="display: grid; grid-template-columns: 32px 1fr; gap: 8px; align-items: start; opacity: .55">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-top: 2px">tú</span>
+            <p style="margin: 0; color: #b4b4bc; line-height: 1.5">[Image #148] perfecto, solo que este pegada al borde jsjs</p>
+          </div>
+          <div style="display: grid; grid-template-columns: 32px 1fr; gap: 8px; align-items: start">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-top: 2px">tú</span>
+            <div style="display: flex; flex-direction: column; gap: 8px; color: #b4b4bc; line-height: 1.5">
+              <p style="margin: 0">que quede pegada al borde</p>
+              <p style="margin: 0">pegada al borde de la derecha pero en la posicion que estaba jsjsjs</p>
+            </div>
+          </div>
+          <div style="display: grid; grid-template-columns: 32px 1fr; gap: 8px; align-items: start">
+            <span class="mono" style="font-size: 11px; font-weight: 500; color: #d97757; padding-top: 3px">cc</span>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #f5f5f7">Listo, ya está publicado (<a href="#" class="mono" style="font-size: 12px; background: #2c2c2e; border-radius: 4px; padding: 1px 5px; text-decoration: none; color: #f5f5f7">PR #49</a>) ✅ La etiqueta regresó a <b style="font-weight: 600">la misma altura donde estaba</b> y solo se pegó al <b style="font-weight: 600">borde derecho</b>. También le dejé redondeadas solo las esquinas de la izquierda (las de adentro), para que se vea como una pestaña que sale del borde…</p>
+              <a href="#" style="font-size: 12px; color: #8e8e96; align-self: flex-start">ver completo</a>
+            </div>
+          </div>
+        </div>
+        <!-- the seam: the bookmark where it fell asleep -->
+        <div style="margin-top: 32px; display: flex; align-items: center; gap: 12px">
+          <span class="mono" style="font-size: 11px; color: #8e8e96; white-space: nowrap">se durmió 00:07 · conversación guardada</span>
+          <span style="flex: 1; height: 1px; background: #38383c"></span>
+        </div>
+        <div style="margin-top: 16px; display: flex; align-items: center; gap: 12px">
+          <button style="height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid #48484e; background: transparent; color: #b4b4bc; font-size: 12px; font-weight: 500">Abrir terminal</button>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">al despertar corre <span style="color: #b4b4bc">claude --continue</span> en esta rama</span>
+        </div>
+      </div>
+    </main>
+
+    <div style="background: #38383c"></div>
+
+    <!-- ── LOG PANEL (already built in the app) -->
+    <aside aria-label="Bitácora de la tarea" style="display: flex; flex-direction: column; min-height: 0">
+      <nav style="height: 40px; flex: none; display: flex; gap: 18px; padding: 0 16px; border-bottom: 1px solid #38383c">
+        <a href="#" aria-current="page" style="display: flex; align-items: center; font-size: 12.5px; font-weight: 600; color: #f5f5f7; text-decoration: none; border-bottom: 2px solid #f5f5f7; margin-bottom: -1px">Agente</a>
+        <a href="#" style="display: flex; align-items: center; font-size: 12.5px; color: #8e8e96; text-decoration: none">Archivos</a>
+        <a href="#" style="display: flex; align-items: center; font-size: 12.5px; color: #8e8e96; text-decoration: none">Cambios</a>
+      </nav>
+      <section style="padding: 16px; border-bottom: 1px solid #38383c; display: flex; flex-direction: column; gap: 8px">
+        <span class="mono" style="font-size: 11px; color: #8e8e96">progreso</span>
+        <p style="margin: 0; font-size: 12px; color: #8e8e96; line-height: 1.5">Sin lista de pasos en esta sesión.</p>
+      </section>
+      <section style="padding: 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between"><span class="mono" style="font-size: 11px; color: #8e8e96">actividad</span><span class="mono" style="font-size: 11px; color: #8e8e96">hoy</span></div>
+        <div style="display: grid; grid-template-columns: 38px auto 1fr auto; column-gap: 8px; row-gap: 6px; align-items: baseline; font-size: 12.5px">
+          <span class="mono" style="font-size: 11px; color: #8e8e96">00:04</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">python3 - &lt;&lt;'EOF' …</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">00:04</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">S=/tmp/claude-1000/-home-alex…</span><span class="mono" style="font-size: 11px; color: #8e8e96">×2</span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">00:03</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">grep -n 'ref.pathname.match' sections/…</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">00:03</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">ls sections | grep -i bread</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">23:56</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">cat &gt;&gt; .agentia/HANDOFF.md &lt;&lt;'EOF' …</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">23:55</span><b style="font-weight: 500; color: #7fb2ff">Leyó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc">m.png</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">23:55</span><b style="font-weight: 500; color: #7fb2ff">Leyó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc">d.png</span><span></span>
+          <span class="mono" style="font-size: 11px; color: #8e8e96">23:54</span><b style="font-weight: 500; color: #ffd60a">Ejecutó</b><span class="mono" style="font-size: 11.5px; color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">sed -n 40,110p snippets/price.liquid</span><span></span>
+        </div>
+      </section>
+      <span style="flex: 1"></span>
+      <section style="padding: 16px; border-top: 1px solid #38383c; display: flex; justify-content: space-between; align-items: baseline">
+        <span class="mono" style="font-size: 11px; color: #8e8e96">cambios</span><span style="font-size: 12px; color: #8e8e96">sin cambios sin guardar</span>
+      </section>
+    </aside>
+  </div>
+</div>
+</div>
+<div class="label">2 · inicio (sin tarea abierta) — resumen del día · lo subrayado con puntitos es dato de ejemplo</div>
+<div class="frame"><div style="width: 1440px; height: 900px; box-sizing: border-box; background: #1c1c1e; color: #f5f5f7; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 13px; display: flex; flex-direction: column; overflow: hidden">
+  <div style="height: 40px; flex: none; display: flex; align-items: center; padding: 0 16px; border-bottom: 1px solid #38383c; gap: 12px">
+    <span class="mono" style="font-size: 12px; font-weight: 500; color: #b4b4bc; width: 232px">agentia</span>
+    <span style="flex: 1"></span>
+    <span class="mono" style="font-size: 11px; color: #8e8e96">Ctrl K buscar · Ctrl N nueva tarea</span>
+  </div>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 264px 1px 1fr">
+    <nav style="display: flex; flex-direction: column; padding: 16px 8px; gap: 2px">
+      <span class="mono" style="font-size: 11px; color: #8e8e96; padding: 0 8px 8px">proyectos</span>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">GOGA&amp;CO<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">LADY-BUG<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">Streakify<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">NEVERSECONDMX<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">CANEFARMA<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">CARNIVAL<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; color: #b4b4bc; text-decoration: none">AppsShopify<span class="mono" style="font-size: 11px; color: #8e8e96">1</span></a>
+      <a href="#" style="height: 26px; display: flex; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">CRM_Codefy</a>
+      <a href="#" style="height: 26px; display: flex; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">practica-dawn</a>
+      <a href="#" style="height: 26px; display: flex; align-items: center; padding: 0 8px; color: #8e8e96; text-decoration: none">albertanochiwis</a>
+      <span style="flex: 1"></span>
+      <div style="border-top: 1px solid #38383c; padding: 16px 8px 0; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-weight: 500">Claude <span class="mono">10 %</span></span><span class="mono" style="font-size: 11px; color: #8e8e96">5 h</span></div>
+        <div style="height: 2px; background: #38383c; border-radius: 1px"><div style="width: 10%; height: 2px; background: #d97757; border-radius: 1px"></div></div>
+        <span class="mono" style="font-size: 11px; color: #8e8e96">se renueva en 1 h 12 min</span>
+      </div>
+    </nav>
+    <div style="background: #38383c"></div>
+
+    <main style="padding: 40px; display: flex; flex-direction: column; gap: 32px; min-height: 0">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font-size: 22px; font-weight: 500">martes 24 nov</h1>
+        <span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #8e8e96">1 te espera · 1 trabajando · 5 dormidas</span>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 680px 1px 1fr; gap: 0 40px; min-height: 0">
+        <div style="display: flex; flex-direction: column; gap: 32px">
+          <section style="display: flex; flex-direction: column">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-bottom: 8px; border-bottom: 1px solid #38383c">te esperan</span>
+            <div style="min-height: 56px; display: grid; grid-template-columns: 16px 1fr auto; gap: 12px; align-items: center; border-bottom: 1px solid #38383c; padding: 8px 0">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" transform="rotate(45 6 6)" fill="none" stroke="#ffd60a" stroke-width="1.5"/></svg>
+              <div style="display: flex; flex-direction: column; gap: 3px; min-width: 0">
+                <div style="display: flex; gap: 8px; align-items: baseline"><b style="font-weight: 600">whatsapp</b><span class="mono" style="font-size: 11px; color: #8e8e96">LADY-BUG · cc · <span style="color: #ffd60a" class="sample" title="dato de ejemplo">te espera 4m</span></span></div>
+                <span class="sample" title="dato de ejemplo" style="color: #b4b4bc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">“¿Quieres que también lo quite del encabezado en móvil?”</span>
+              </div>
+              <button style="height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid #48484e; background: transparent; color: #b4b4bc; font-size: 12px; font-weight: 500">Responder</button>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-bottom: 8px; border-bottom: 1px solid #38383c">trabajando</span>
+            <div style="height: 36px; display: grid; grid-template-columns: 16px 160px 1fr auto; gap: 12px; align-items: center; border-bottom: 1px solid #38383c">
+              <svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="3.5" fill="#0a84ff"/></svg>
+              <span>Chat saludo <span class="mono" style="font-size: 11px; color: #8e8e96">Streakify</span></span>
+              <span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #b4b4bc">npm run build <span style="color: #8e8e96">×6</span></span>
+              <span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #8e8e96">12m</span>
+            </div>
+          </section>
+
+          <section style="display: flex; flex-direction: column">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-bottom: 8px; border-bottom: 1px solid #38383c">dormidas · su conversación está guardada</span>
+            <div style="height: 32px; display: grid; grid-template-columns: 16px 1fr auto auto; gap: 12px; align-items: center; border-bottom: 1px solid #2c2c2e">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+              <span style="color: #b4b4bc">mi-rama-alex <span class="mono" style="font-size: 11px; color: #8e8e96">GOGA&amp;CO</span></span>
+              <span class="mono" style="font-size: 11px; color: #8e8e96">“Listo, ya está publicado (PR #49)…”</span>
+              <span class="mono" style="font-size: 11px; color: #d97757">cc</span>
+            </div>
+            <div style="height: 32px; display: grid; grid-template-columns: 16px 1fr auto auto; gap: 12px; align-items: center; border-bottom: 1px solid #2c2c2e">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+              <span style="color: #b4b4bc">Rediseño Tienda Figma <span class="mono" style="font-size: 11px; color: #8e8e96">NEVERSECONDMX</span></span>
+              <span></span><span class="mono" style="font-size: 11px; color: #d97757">cc</span>
+            </div>
+            <div style="height: 32px; display: grid; grid-template-columns: 16px 1fr auto auto; gap: 12px; align-items: center; border-bottom: 1px solid #2c2c2e">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+              <span style="color: #b4b4bc">cusk <span class="mono" style="font-size: 11px; color: #8e8e96">CANEFARMA</span></span>
+              <span></span><span class="mono" style="font-size: 11px; color: #d97757">cc</span>
+            </div>
+            <div style="height: 32px; display: grid; grid-template-columns: 16px 1fr auto auto; gap: 12px; align-items: center; border-bottom: 1px solid #2c2c2e">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+              <span style="color: #b4b4bc">mi-rama-alex <span class="mono" style="font-size: 11px; color: #8e8e96">CARNIVAL</span></span>
+              <span></span><span class="mono" style="font-size: 11px; color: #d97757">cc</span>
+            </div>
+            <div style="height: 32px; display: grid; grid-template-columns: 16px 1fr auto auto; gap: 12px; align-items: center">
+              <svg width="12" height="12" aria-hidden="true"><rect x="2" y="5.25" width="8" height="1.5" rx=".75" fill="#8e8e96"/></svg>
+              <span style="color: #b4b4bc">PruebaAppShopify <span class="mono" style="font-size: 11px; color: #8e8e96">AppsShopify</span></span>
+              <span></span><span class="mono" style="font-size: 11px; color: #d97757">cc</span>
+            </div>
+          </section>
+        </div>
+
+        <div style="background: #38383c"></div>
+
+        <div style="display: flex; flex-direction: column; gap: 32px">
+          <section style="display: flex; flex-direction: column">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-bottom: 8px; border-bottom: 1px solid #38383c">más cambios hoy</span>
+            <div style="display: grid; grid-template-columns: 1fr auto auto 64px; column-gap: 12px; row-gap: 0; align-items: center">
+              <span style="height: 32px; display: flex; align-items: center">goga-tema-cro</span><span class="mono" style="font-size: 11px; color: #30d158; text-align: right">+5,476</span><span class="mono" style="font-size: 11px; color: #8e8e96; text-align: right">−0</span>
+              <svg width="64" height="4" aria-hidden="true"><rect width="64" height="4" rx="1" fill="#30d158"/></svg>
+              <span class="sample" title="dato de ejemplo" style="height: 32px; display: flex; align-items: center">whatsapp</span><span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #30d158; text-align: right">+312</span><span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #ff6b62; text-align: right">−40</span>
+              <svg width="64" height="4" aria-hidden="true"><rect width="56" height="4" rx="1" fill="#30d158"/><rect x="57" width="7" height="4" rx="1" fill="#ff6b62"/></svg>
+              <span class="sample" title="dato de ejemplo" style="height: 32px; display: flex; align-items: center">Chat saludo</span><span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #30d158; text-align: right">+88</span><span class="mono sample" title="dato de ejemplo" style="font-size: 11px; color: #ff6b62; text-align: right">−12</span>
+              <svg width="64" height="4" aria-hidden="true"><rect width="55" height="4" rx="1" fill="#30d158"/><rect x="56" width="8" height="4" rx="1" fill="#ff6b62"/></svg>
+            </div>
+          </section>
+          <section style="display: flex; flex-direction: column; gap: 8px">
+            <span class="mono" style="font-size: 11px; color: #8e8e96; padding-bottom: 8px; border-bottom: 1px solid #38383c">plan</span>
+            <p style="margin: 0; font-size: 14px; line-height: 1.6; color: #b4b4bc">Claude <span class="mono" style="color: #f5f5f7">10 %</span> usado, se renueva en <span class="mono" style="color: #f5f5f7">1 h 12 min</span>.</p>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+</body>
+</html>
